@@ -3,12 +3,22 @@
 Sitio web desarrollado con Astro para Conexiones MD, Urachiche, Yaracuy, Venezuela.
 
 ## Identidad y enfoque
-- Estética de taller electrónico: negro grafito, naranja eléctrico y acentos azul neón.
-- Portada con fotografía real de una placa electrónica del taller.
-- Galería de trabajos reales: diagnóstico de placas, microsoldadura, centros de carga, equipos abiertos y pruebas.
-- Servicios para iPhone y Android.
+- Estética de taller electrónico: grafito profundo, naranja eléctrico y acentos cian.
+- Portada con fotografía real del taller, horario y puntos clave (garantía, repuestos, iPhone/Android).
+- Servicios con iconos propios; cada tarjeta abre WhatsApp con el servicio ya escrito.
+- Galería de trabajos reales con visor de fotos ampliadas.
+- Sección "Cómo trabajamos" (4 pasos), "Por qué elegirnos" y preguntas frecuentes.
 - Formulario de consulta inicial que prepara un mensaje para WhatsApp.
+- Opiniones de clientes (`src/data/opiniones.json`) y formulario para dejar una opinión (Netlify Forms).
+- Menú móvil, botón flotante de WhatsApp y animaciones suaves (respetan "reducir movimiento").
 - Contacto directo por WhatsApp: +58 412 0565259.
+
+## Estructura
+- `src/pages/index.astro` — contenido de la página (servicios, trabajos, preguntas, etc. están en listas al inicio del archivo).
+- `src/styles/global.css` — estilos y colores (variables en `:root`).
+- `src/components/Icon.astro` — iconos SVG.
+- `src/assets/trabajos/` — fotos del taller. Astro las optimiza automáticamente (WebP en varios tamaños).
+- `src/data/opiniones.json` — opiniones aprobadas: `{ "nombre", "estrellas", "texto", "fecha" }`.
 
 ## Ejecutar localmente
 1. Instala Node.js 20 o superior.
