@@ -183,7 +183,7 @@ p { margin: 0; }
 
 /* ---------- Servicios ---------- */
 .services { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.service-cta { grid-column: span 2; }
+.service-cta { grid-column: 1 / -1; }
 .service {
   position: relative; display: flex; flex-direction: column; gap: 10px; padding: 26px;
   background: linear-gradient(160deg, var(--surface-2), var(--surface) 60%); border: 1px solid var(--line); border-radius: var(--radius);
@@ -309,8 +309,9 @@ p { margin: 0; }
 .field textarea { resize: vertical; min-height: 100px; }
 .field input::placeholder, .field textarea::placeholder { color: var(--subtle); }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--orange); box-shadow: 0 0 0 4px var(--orange-soft); }
-.segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.segmented label { position: relative; }
+.segmented { display: flex; flex-wrap: wrap; gap: 8px; }
+.segmented label { position: relative; flex: 1 1 auto; }
+.segmented span { padding-inline: 16px; }
 .segmented input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
 .segmented span {
   display: grid; place-items: center; min-height: 48px; border-radius: 12px; border: 1px solid var(--line-strong);
@@ -514,4 +515,17 @@ a.contact-card:hover { background: rgba(255, 255, 255, .34); transform: translat
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0ms !important; }
   .js .reveal { opacity: 1; transform: none; }
   .marquee-track { animation: none; }
+}
+
+/* Tarjeta "¿Tu falla es diferente?" como franja horizontal en pantallas anchas */
+@media (min-width: 641px) {
+  .service-cta { flex-direction: row; align-items: center; gap: 24px; }
+  .service-cta .service-icon { margin: 0; flex-shrink: 0; }
+  .service-cta h3 { white-space: nowrap; }
+  .service-cta p { flex: 1; }
+  .service-cta .service-link { margin: 0; white-space: nowrap; }
+}
+@media (min-width: 641px) and (max-width: 920px) {
+  .service-cta { flex-wrap: wrap; }
+  .service-cta p { flex-basis: 100%; order: 3; }
 }

@@ -5,6 +5,7 @@ Sitio web desarrollado con Astro para Conexiones MD, Urachiche, Yaracuy, Venezue
 ## Identidad y enfoque
 - Estética de taller electrónico: grafito profundo, naranja eléctrico y acentos cian.
 - Portada con fotografía real del taller, horario y puntos clave (garantía, repuestos, iPhone/Android).
+- Reparación de celulares (iPhone y Android), tablets y computadoras.
 - Servicios con iconos propios; cada tarjeta abre WhatsApp con el servicio ya escrito.
 - Galería de trabajos reales con visor de fotos ampliadas.
 - Sección "Cómo trabajamos" (4 pasos), "Por qué elegirnos" y preguntas frecuentes.

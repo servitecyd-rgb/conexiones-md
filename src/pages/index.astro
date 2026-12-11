@@ -27,13 +27,15 @@ const img = (name: string) => files[`../assets/trabajos/${name}.jpg`].default;
 const services = [
   { icon: 'screen', title: 'Cambio de pantallas', desc: 'Reemplazo de pantallas rotas o con fallas de imagen y táctil.' },
   { icon: 'battery', title: 'Cambio de baterías', desc: 'Recupera la autonomía de tu teléfono con una batería de calidad.' },
+  { icon: 'tablet', title: 'Reparación de tablets', desc: 'Pantallas, baterías, carga y software para tablets de diferentes marcas.' },
+  { icon: 'laptop', title: 'Reparación de computadoras', desc: 'Revisión y reparación de computadoras y laptops. Cuéntanos qué falla presenta.' },
   { icon: 'plug', title: 'Centros de carga', desc: 'Soluciones para problemas de carga y conexión USB.' },
   { icon: 'chip', title: 'Placas electrónicas', desc: 'Diagnóstico y reparación de fallas electrónicas y microsoldadura.' },
   { icon: 'code', title: 'Software', desc: 'Atención a fallas del sistema y problemas de funcionamiento.' },
   { icon: 'unlock', title: 'Liberación y desbloqueo', desc: 'Consulta opciones de liberación y desbloqueo para tu equipo.' },
   { icon: 'camera', title: 'Reparación de cámaras', desc: 'Revisión de cámaras con fallas, daños o problemas de enfoque.' },
   { icon: 'sparkles', title: 'Mantenimiento y limpieza', desc: 'Limpieza y mantenimiento preventivo de tu dispositivo.' },
-  { icon: 'headphones', title: 'Accesorios', desc: 'Accesorios para complementar y proteger tu celular.' },
+  { icon: 'headphones', title: 'Accesorios', desc: 'Accesorios para complementar y proteger tus equipos.' },
   { icon: 'box', title: 'Repuestos', desc: 'Repuestos de buena calidad para diferentes necesidades.' },
 ];
 
@@ -60,9 +62,9 @@ const works = [
 const worksFull = await Promise.all(works.map((w) => getImage({ src: img(w.file), width: 1400, format: 'webp' })));
 
 const faqs = [
-  { q: '¿Reparan iPhone y Android?', a: 'Sí. Atendemos equipos iPhone y Android en general: pantallas, baterías, centros de carga, placas, software y más.' },
+  { q: '¿Qué equipos reparan?', a: 'Celulares iPhone y Android, tablets y computadoras. Trabajamos pantallas, baterías, centros de carga, placas, software y más.' },
   { q: '¿Las reparaciones tienen garantía?', a: 'Sí. Ofrecemos de 1 a 3 meses de garantía, dependiendo del tipo de reparación realizada.' },
-  { q: '¿Cuánto cuesta reparar mi celular?', a: 'Depende del equipo y de la falla. Por WhatsApp te orientamos de forma inicial; el diagnóstico y el presupuesto definitivos se confirman al revisar físicamente el equipo.' },
+  { q: '¿Cuánto cuesta la reparación?', a: 'Depende del equipo y de la falla. Por WhatsApp te orientamos de forma inicial; el diagnóstico y el presupuesto definitivos se confirman al revisar físicamente el equipo.' },
   { q: '¿Qué repuestos utilizan?', a: 'Seleccionamos repuestos de buena calidad para cuidar el funcionamiento de tu dispositivo.' },
   { q: '¿Dónde están y en qué horario atienden?', a: 'Estamos en la avenida principal de Urachiche, Yaracuy. Atendemos en dos turnos: de 8:00 a. m. a 12:00 p. m. y de 3:00 p. m. a 7:00 p. m.' },
 ];
@@ -82,11 +84,11 @@ const nav = [
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0a0e14" />
-    <meta name="description" content="Conexiones MD: servicio técnico de iPhone y Android en Urachiche, Yaracuy. Pantallas, baterías, centros de carga, placas y microsoldadura con garantía. Consulta por WhatsApp." />
-    <meta property="og:title" content="Conexiones MD · Taller de reparación de celulares" />
-    <meta property="og:description" content="Reparación de iPhone y Android en Urachiche, Yaracuy. Garantía de 1 a 3 meses." />
+    <meta name="description" content="Conexiones MD: servicio técnico de celulares iPhone y Android, tablets y computadoras en Urachiche, Yaracuy. Pantallas, baterías, centros de carga, placas y microsoldadura con garantía. Consulta por WhatsApp." />
+    <meta property="og:title" content="Conexiones MD · Reparación de celulares, tablets y computadoras" />
+    <meta property="og:description" content="Reparación de celulares, tablets y computadoras en Urachiche, Yaracuy. Garantía de 1 a 3 meses." />
     <meta property="og:type" content="website" />
-    <title>Conexiones MD | Servicio técnico de celulares en Urachiche</title>
+    <title>Conexiones MD | Reparación de celulares, tablets y computadoras en Urachiche</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0e14'/%3E%3Cpath d='M13 9.5h-1.5a5 5 0 0 0 0 10H13M19 9.5h1.5a5 5 0 0 1 0 10H19M12.5 14.5h7' stroke='%23ff7a1a' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -105,9 +107,9 @@ const nav = [
         </a>
         <nav class="nav" id="nav" aria-label="Navegación principal">
           {nav.map(([href, label]) => <a href={href}>{label}</a>)}
-          <a class="btn btn-primary nav-cta-mobile" href={wa('Hola, Conexiones MD. Quiero solicitar una revisión para mi celular.')} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={18} /> Escríbenos por WhatsApp</a>
+          <a class="btn btn-primary nav-cta-mobile" href={wa('Hola, Conexiones MD. Quiero solicitar una revisión para mi equipo.')} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={18} /> Escríbenos por WhatsApp</a>
         </nav>
-        <a class="btn btn-ghost header-cta" href={wa('Hola, Conexiones MD. Quiero solicitar una revisión para mi celular.')} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={18} /> Escríbenos</a>
+        <a class="btn btn-ghost header-cta" href={wa('Hola, Conexiones MD. Quiero solicitar una revisión para mi equipo.')} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={18} /> Escríbenos</a>
         <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="nav" aria-label="Abrir menú">
           <Icon name="menu" class="i-open" /><Icon name="close" class="i-close" />
         </button>
@@ -122,7 +124,7 @@ const nav = [
           <div class="hero-copy">
             <p class="eyebrow"><span class="dot"></span> Urachiche · Yaracuy · Venezuela</p>
             <h1>Taller especializado en <span class="accent">reparación de celulares.</span></h1>
-            <p class="lead">Diagnóstico técnico y reparación de iPhone y Android. Trabajamos placas electrónicas, microsoldadura, centros de carga, pantallas y fallas de software.</p>
+            <p class="lead">Diagnóstico técnico y reparación de celulares iPhone y Android, tablets y computadoras. Trabajamos placas electrónicas, microsoldadura, centros de carga, pantallas y fallas de software.</p>
             <div class="hero-actions">
               <a class="btn btn-primary btn-lg" href={wa()} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={20} /> Solicitar reparación</a>
               <a class="btn btn-ghost btn-lg" href="#servicios">Ver servicios <Icon name="down" size={18} /></a>
@@ -130,7 +132,7 @@ const nav = [
             <ul class="hero-points">
               <li><Icon name="shield" size={20} /><span><b>Garantía</b> de 1 a 3 meses</span></li>
               <li><Icon name="medal" size={20} /><span><b>Repuestos</b> de buena calidad</span></li>
-              <li><Icon name="devices" size={20} /><span><b>iPhone</b> y <b>Android</b></span></li>
+              <li><Icon name="devices" size={20} /><span><b>Celulares</b>, <b>tablets</b> y <b>computadoras</b></span></li>
             </ul>
           </div>
 
@@ -156,7 +158,7 @@ const nav = [
         <div class="marquee-track">
           {[0, 1].map(() => (
             <div class="marquee-group">
-              {['iPhone', 'Android', 'Pantallas', 'Baterías', 'Centros de carga', 'Microsoldadura', 'Software', 'Repuestos'].map((t) => <span>{t}<i>✦</i></span>)}
+              {['iPhone', 'Android', 'Tablets', 'Computadoras', 'Pantallas', 'Baterías', 'Centros de carga', 'Microsoldadura', 'Software', 'Repuestos'].map((t) => <span>{t}<i>✦</i></span>)}
             </div>
           ))}
         </div>
@@ -182,7 +184,7 @@ const nav = [
                 <span class="service-link">Consultar <Icon name="arrow" size={16} /></span>
               </a>
             ))}
-            <a class="service service-cta reveal" href={wa('Hola, Conexiones MD. Mi celular tiene una falla diferente y quisiera consultar.')} target="_blank" rel="noopener noreferrer">
+            <a class="service service-cta reveal" href={wa('Hola, Conexiones MD. Mi equipo tiene una falla diferente y quisiera consultar.')} target="_blank" rel="noopener noreferrer">
               <span class="service-icon"><Icon name="plus" size={24} /></span>
               <h3>¿Tu falla es diferente?</h3>
               <p>Escríbenos y cuéntanos qué le sucede a tu equipo. Te orientamos sin compromiso.</p>
@@ -223,7 +225,7 @@ const nav = [
               <p class="eyebrow">Cómo trabajamos</p>
               <h2>Un proceso claro, <span class="accent">de principio a fin.</span></h2>
             </div>
-            <p>Sabemos lo importante que es tu celular en el día a día. Por eso te explicamos cada paso antes de reparar.</p>
+            <p>Sabemos lo importante que son tus equipos en el día a día. Por eso te explicamos cada paso antes de reparar.</p>
           </div>
           <ol class="steps">
             {steps.map((s, i) => (
@@ -253,7 +255,7 @@ const nav = [
               <li><span class="benefit-icon"><Icon name="shield" /></span><div><h3>Garantía en las reparaciones</h3><p>De 1 a 3 meses, dependiendo del tipo de reparación realizada.</p></div></li>
               <li><span class="benefit-icon"><Icon name="medal" /></span><div><h3>Repuestos de buena calidad</h3><p>Seleccionados para cuidar el funcionamiento de tu dispositivo.</p></div></li>
               <li><span class="benefit-icon"><Icon name="chip" /></span><div><h3>Electrónica de precisión</h3><p>Microscopio y microsoldadura para fallas de placa y conectores.</p></div></li>
-              <li><span class="benefit-icon"><Icon name="devices" /></span><div><h3>iPhone y Android</h3><p>Atendemos equipos iPhone y Android en general.</p></div></li>
+              <li><span class="benefit-icon"><Icon name="devices" /></span><div><h3>Celulares, tablets y computadoras</h3><p>Atendemos iPhone y Android, tablets y computadoras.</p></div></li>
             </ul>
             <a class="btn btn-ghost" href={wa('Hola, quiero conocer más sobre sus servicios y garantías.')} target="_blank" rel="noopener noreferrer">Conoce más por WhatsApp <Icon name="arrow" size={18} /></a>
           </div>
@@ -265,7 +267,7 @@ const nav = [
         <div class="container consult">
           <div class="consult-copy reveal">
             <p class="eyebrow">Diagnóstico inicial</p>
-            <h2>Cuéntanos qué le pasa <span class="accent">a tu celular.</span></h2>
+            <h2>Cuéntanos qué le pasa <span class="accent">a tu equipo.</span></h2>
             <p class="lead">Completa estos datos y prepararemos tu consulta para enviarla a nuestro WhatsApp. Así podemos orientarte más rápido.</p>
             <ul class="checklist">
               <li><Icon name="check" size={18} /> Respuesta directa por WhatsApp</li>
@@ -282,10 +284,10 @@ const nav = [
             <fieldset class="field">
               <legend>Tipo de equipo</legend>
               <div class="segmented">
-                {['iPhone', 'Android', 'Otro'].map((t, i) => <label><input type="radio" name="equipo" value={t} required={i === 0} /><span>{t}</span></label>)}
+                {['iPhone', 'Android', 'Tablet', 'Computadora', 'Otro'].map((t, i) => <label><input type="radio" name="equipo" value={t} required={i === 0} /><span>{t}</span></label>)}
               </div>
             </fieldset>
-            <label class="field">Marca y modelo<input name="modelo" placeholder="Ej. Samsung A54, iPhone 13" required /></label>
+            <label class="field">Marca y modelo<input name="modelo" placeholder="Ej. Samsung A54, iPhone 13, Lenovo Tab M10" required /></label>
             <label class="field">¿Qué problema presenta?
               <select name="falla" required>
                 <option value="" disabled selected>Selecciona la falla</option>
@@ -394,7 +396,7 @@ const nav = [
         <div class="container contact-inner">
           <div class="contact-copy reveal">
             <p class="eyebrow eyebrow-dark">Estamos para ayudarte</p>
-            <h2>¿Qué le pasa a tu celular?</h2>
+            <h2>¿Qué le pasa a tu equipo?</h2>
             <p>Escríbenos. Cuéntanos qué equipo tienes y qué problema presenta. Te atenderemos por WhatsApp.</p>
             <a class="btn btn-dark btn-lg" href={wa()} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={20} /> Hablar por WhatsApp</a>
           </div>
@@ -425,7 +427,7 @@ const nav = [
         </div>
         <nav class="footer-nav" aria-label="Enlaces del pie">{nav.map(([href, label]) => <a href={href}>{label}</a>)}</nav>
       </div>
-      <div class="container footer-bottom"><span>© {new Date().getFullYear()} Conexiones MD</span><span>iPhone · Android · Garantía</span></div>
+      <div class="container footer-bottom"><span>© {new Date().getFullYear()} Conexiones MD</span><span>Celulares · Tablets · Computadoras</span></div>
     </footer>
 
     <a class="wa-float" href={wa()} target="_blank" rel="noopener noreferrer" aria-label="Contactar a Conexiones MD por WhatsApp"><Icon name="whatsapp" size={26} /><span>¿Necesitas ayuda?</span></a>
