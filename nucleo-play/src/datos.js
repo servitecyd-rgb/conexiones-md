@@ -16,7 +16,7 @@ export function mensajeError(e) {
   if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
   if (/Email not confirmed/i.test(m)) return 'Ese correo todavía no está confirmado en Supabase.';
   if (/Failed to fetch|NetworkError|network|Load failed|timeout/i.test(m)) return 'No hay conexión a internet. Revisa tu conexión e inténtalo de nuevo.';
-  if (/No puedes retirar/i.test(m)) return m;
+  if (/No puedes retirar|No puedes usar más capital/i.test(m)) return m;
   if (/JWT|session/i.test(m)) return 'Tu sesión expiró. Vuelve a entrar.';
   if (/duplicate key/i.test(m)) return 'Ese dato ya existe.';
   return 'Ocurrió un problema: ' + m;
@@ -42,7 +42,7 @@ export async function salir() {
 
 /** Carga todo lo que la app necesita mostrar. */
 export async function cargarTodo() {
-  const [servicios, metodos, clientes, actuales, historial, caja, retiros, ajustes] = await Promise.all([
+  const [servicios, metodos, clientes, actuales, historial, caja, retiros, ajustes, usosCapital] = await Promise.all([
     sb.from('servicios').select('*').order('nombre').then(ok),
     sb.from('metodos_pago').select('*').order('nombre').then(ok),
     sb.from('clientes').select('*').order('nombre').then(ok),
@@ -52,6 +52,7 @@ export async function cargarTodo() {
     sb.from('caja').select('*').maybeSingle().then(ok),
     sb.from('retiros').select('*').order('creado_en', { ascending: false }).then(ok),
     sb.from('ajustes').select('*').maybeSingle().then(ok),
+    sb.from('usos_capital').select('*').order('creado_en', { ascending: false }).then(ok),
   ]);
 
   // Fotos: el bucket es privado, así que se piden enlaces temporales.
@@ -61,7 +62,7 @@ export async function cargarTodo() {
     const { data } = await sb.storage.from('imagenes').createSignedUrls(rutas, 60 * 60 * 6);
     (data || []).forEach((f) => { if (f.signedUrl) fotos[f.path] = f.signedUrl; });
   }
-  return { servicios, metodos, clientes, actuales, historial, caja, retiros, ajustes, fotos };
+  return { servicios, metodos, clientes, actuales, historial, caja, retiros, ajustes, usosCapital, fotos };
 }
 
 /** Achica la foto (máx. 320 px) para que pese poco. */
@@ -180,6 +181,39 @@ export async function deshacerRenovacion(nuevaId, anteriorId) {
 
 export async function retirar(monto, nota) {
   return ok(await sb.from('retiros').insert({ monto_usdt: monto, nota: nota?.trim() || null }).select().single());
+}
+
+export async function usarCapital(monto, nota) {
+  return ok(await sb.from('usos_capital').insert({ monto_usdt: monto, nota: nota?.trim() || null }).select().single());
+}
+
+/**
+ * La venta que esta renovó (si existe): mismo cliente y servicio, marcada como
+ * renovada y que terminaba justo cuando empezó esta.
+ */
+export function ventaAnterior(venta, historial) {
+  return historial
+    .filter((h) => h.id !== venta.id && h.renovada && h.cliente_id === venta.cliente_id &&
+      h.servicio_id === venta.servicio_id && h.fecha_vence <= venta.fecha_inicio)
+    .sort((a, b) => b.fecha_vence.localeCompare(a.fecha_vence))[0] || null;
+}
+
+/**
+ * Elimina una venta. Si era la renovación de otra, la anterior vuelve a quedar
+ * pendiente (como si no se hubiera renovado). La caja se recalcula sola.
+ */
+export async function eliminarVenta(venta, historial) {
+  const anterior = venta.renovada ? null : ventaAnterior(venta, historial);
+  ok(await sb.from('suscripciones').delete().eq('id', venta.id));
+  if (anterior) ok(await sb.from('suscripciones').update({ renovada: false }).eq('id', anterior.id));
+  return anterior;
+}
+
+/** Elimina un cliente con todas sus ventas y su foto. */
+export async function eliminarCliente(cliente) {
+  ok(await sb.from('suscripciones').delete().eq('cliente_id', cliente.id));
+  ok(await sb.from('clientes').delete().eq('id', cliente.id));
+  await borrarImagen(cliente.imagen_path);
 }
 
 export async function guardarAjustes(userId, cambios) {

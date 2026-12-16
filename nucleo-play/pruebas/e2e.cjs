@@ -315,6 +315,32 @@ const respuestaBinance = (precios) => JSON.stringify({ code: '000000', data: pre
     assert.equal(await page.getByLabel('Monto a retirar (USDT)').inputValue(), '3,5');
   });
 
+  // ---------- Usar capital (1.1) ----------
+  await paso('Caja: "Usar capital" no deja gastar más del capital disponible', async () => {
+    await page.getByRole('button', { name: 'Usar capital' }).click();
+    await page.getByLabel('Monto a usar (USDT)').fill('18');
+    await page.getByRole('button', { name: 'Guardar uso de capital' }).click();
+    await page.locator('#error-capital', { hasText: 'No puedes usar más capital del disponible. Disponible: 17 USDT.' }).waitFor();
+    const { error } = await sb.from('usos_capital').insert({ monto_usdt: 18 });
+    assert.ok(error && /No puedes usar más capital del disponible/.test(error.message), 'la base de datos bloquea el exceso');
+    await axe('caja con usar capital');
+    await captura('10-usar-capital');
+  });
+  await paso('Caja: registrar uso de capital con nota e historial', async () => {
+    await page.getByLabel('Monto a usar (USDT)').fill('5');
+    await page.getByLabel(/¿En qué lo usaste\?/).fill('Compra de cuentas');
+    await limpiarAviso();
+    await page.getByRole('button', { name: 'Guardar uso de capital' }).click();
+    await page.getByRole('button', { name: 'Sí, registrar' }).click();
+    await aviso().getByText('Uso de capital de 5 USDT guardado.').waitFor();
+    await page.locator('.monto', { hasText: /^12 USDT$/ }).waitFor();
+    await page.locator('#historial-capital .item-sub', { hasText: 'Compra de cuentas' }).waitFor();
+    const { data: c } = await sb.from('caja').select('*').single();
+    assert.equal(Number(c.capital_usado_usdt), 5); assert.equal(Number(c.capital_disponible_usdt), 12);
+    assert.equal(Number(c.capital_usdt), 17, 'el capital total no cambia');
+    assert.equal(Number(c.ganancia_disponible_usdt), 3.5, 'la ganancia no se toca');
+  });
+
   // ---------- 3. Tasa manual ----------
   await paso('Tasa manual: si Binance falla se usa la tasa manual', async () => {
     await menu('Ajustes');
@@ -378,7 +404,66 @@ const respuestaBinance = (precios) => JSON.stringify({ code: '000000', data: pre
     await page.locator('.opcion-nombre', { hasText: /^Efectivo$/ }).waitFor();
   });
 
+  // ---------- Eliminar (1.1) ----------
+  await paso('Eliminar una venta (renovación): pide confirmación, la anterior vuelve a quedar pendiente y la caja se recalcula', async () => {
+    let c0 = (await sb.from('caja').select('*').single()).data;
+    assert.equal(Number(c0.capital_disponible_usdt), 24); assert.equal(Number(c0.ganancia_disponible_usdt), 11.5);
+    await menu('Inicio');
+    await page.getByRole('button', { name: /^José Gómez\./ }).click();
+    await page.getByRole('button', { name: 'Eliminar esta venta' }).click();
+    const txt = await page.locator('dialog p').textContent();
+    assert.match(txt, /capital disponible 20 USDT, ganancia disponible 9,5 USDT/);
+    assert.match(txt, /vuelve a quedar pendiente/);
+    await captura('11-confirmar-eliminar');
+    await page.getByRole('button', { name: 'No, cancelar' }).click();
+    assert.equal((await sb.from('suscripciones').select('id', { count: 'exact', head: true })).count, 5, 'cancelar no borra nada');
+    await page.getByRole('button', { name: 'Eliminar esta venta' }).click();
+    await limpiarAviso();
+    await page.getByRole('button', { name: 'Sí, eliminar venta' }).click();
+    await aviso().getByText('Venta eliminada. La caja se recalculó.').waitFor();
+    const { data: jose } = await sb.from('suscripciones').select('renovada, clientes!inner(nombre)').eq('clientes.nombre', 'José Gómez');
+    assert.equal(jose.length, 1); assert.equal(jose[0].renovada, false);
+    const c1 = (await sb.from('caja').select('*').single()).data;
+    assert.equal(Number(c1.capital_disponible_usdt), 20); assert.equal(Number(c1.ganancia_disponible_usdt), 9.5);
+    await page.getByRole('heading', { name: 'José Gómez' }).waitFor();
+  });
+  await paso('Eliminar un cliente con todas sus ventas (y su foto), con confirmación', async () => {
+    await menu('Inicio');
+    await page.getByRole('button', { name: /^Ana Torres Ruiz\./ }).click();
+    await page.getByRole('button', { name: 'Eliminar cliente y todas sus ventas' }).click();
+    assert.match(await page.locator('dialog p').textContent(), /¿Eliminar a Ana Torres Ruiz y sus 1 venta\?/);
+    await limpiarAviso();
+    await page.getByRole('button', { name: 'Sí, eliminar cliente' }).click();
+    await aviso().getByText('Ana Torres Ruiz fue eliminado. La caja se recalculó.').waitFor();
+    const { data: cl } = await sb.from('clientes').select('nombre');
+    assert.ok(!cl.some((x) => x.nombre.startsWith('Ana')));
+    const c = (await sb.from('caja').select('*').single()).data;
+    assert.equal(Number(c.capital_disponible_usdt), 13); assert.equal(Number(c.ganancia_disponible_usdt), 6.5);
+    await menu('Caja');
+    await page.locator('.monto', { hasText: /^13 USDT$/ }).waitFor();
+    await page.locator('.monto', { hasText: /^6,5 USDT$/ }).waitFor();
+  });
+  await paso('Eliminar: avisa si la caja quedaría en negativo (dinero ya retirado)', async () => {
+    await menu('Inicio');
+    await page.getByRole('button', { name: /^María Pérez\. Disney/ }).click();
+    await page.getByRole('button', { name: 'Eliminar esta venta' }).click();
+    assert.match(await page.locator('dialog p').textContent(), /Atención: ya retiraste o usaste parte de ese dinero/);
+    await page.getByRole('button', { name: 'No, cancelar' }).click();
+  });
+  await paso('Eliminar el último cliente borra también su foto del almacenamiento', async () => {
+    await menu('Inicio');
+    await page.getByRole('button', { name: /^María Pérez\. Netflix/ }).click();
+    await page.getByRole('button', { name: 'Eliminar cliente y todas sus ventas' }).click();
+    assert.match(await page.locator('dialog p').textContent(), /sus 2 ventas/);
+    await page.getByRole('button', { name: 'Sí, eliminar cliente' }).click();
+    await aviso().getByText(/María Pérez fue eliminado/).waitFor();
+    const { data: arch } = await sb.storage.from('imagenes').list(user.id);
+    assert.equal(arch.length, 0, 'foto borrada');
+  });
+
   await paso('Cerrar sesión', async () => {
+    await menu('Ajustes');
+    await page.getByText('Núcleo Play, versión 1.1').waitFor();
     await page.getByRole('button', { name: 'Cerrar sesión' }).click();
     await page.getByRole('button', { name: 'Sí, salir' }).click();
     await page.getByRole('heading', { name: 'Entrar' }).waitFor();

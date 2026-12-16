@@ -242,3 +242,5 @@ input[type="date"] { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
 }
+.dialogo p { white-space: pre-line; }
+.dialogo { max-height: 90vh; overflow-y: auto; }

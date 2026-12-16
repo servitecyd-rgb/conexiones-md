@@ -113,6 +113,7 @@ function ir(pantalla, params = {}, { reemplazar = false } = {}) {
   E.pantalla = pantalla;
   E.params = params;
   E.editando = null;
+  E.formCapital = false;
   dibujar(true);
 }
 
@@ -324,12 +325,11 @@ function actualizarResumenes() {
   const fe = document.querySelector('form[data-form="entregar"]');
   const m = document.getElementById('mensaje-datos');
   if (fe && m) m.innerHTML = comoWhatsApp(textoEntrega(fe));
-  const fr = document.querySelector('form[data-form="retiro"]');
-  const rb = document.getElementById('retiro-bs');
-  if (fr && rb) {
+  document.querySelectorAll('form[data-form="retiro"], form[data-form="capital"]').forEach((fr) => {
+    const rb = fr.querySelector('.equiv-bs');
     const v = aNumero(fr.monto.value);
-    rb.textContent = Number.isFinite(v) && v > 0 && tasaActual() ? `Equivale a ${bs(v * tasaActual())}` : '';
-  }
+    if (rb) rb.textContent = Number.isFinite(v) && v > 0 && tasaActual() ? `Equivale a ${bs(v * tasaActual())}` : '';
+  });
 }
 
 function leerVenta(form) {
@@ -383,10 +383,12 @@ function vistaDetalle() {
   <button class="btn secundario" data-ir="editar-venta" data-sub="${s.id}">Corregir montos de esta venta</button>
   <button class="btn secundario" data-ir="editar-cliente" data-cliente="${s.cliente_id}">Editar cliente</button>
   <button class="btn secundario" data-ir="nuevo" data-cliente="${s.cliente_id}">Venderle otro servicio</button>
+  <button class="btn peligro" data-accion="eliminar-venta" data-sub="${s.id}">Eliminar esta venta</button>
+  <button class="btn peligro" data-accion="eliminar-cliente" data-cliente="${s.cliente_id}">Eliminar cliente y todas sus ventas</button>
   ${otras.length ? `<h3>Otros servicios activos</h3><ul class="lista">${otras.map((o) => `
     <li><button class="item" data-ir="detalle" data-sub="${o.id}">${esc(o.servicio_nombre)} · vence ${fechaLarga(o.fecha_vence)}<span class="estado ${ESTADOS[o.estado].cls}">${ESTADOS[o.estado].txt}</span></button></li>`).join('')}</ul>` : ''}
   ${historial.length ? `<h3>Historial</h3><ul class="lista">${historial.map((h) => `
-    <li class="item estatico">${esc(h.servicio_nombre)}: ${fechaLarga(h.fecha_inicio)} al ${fechaConAnio(h.fecha_vence)} · ${usdt(h.precio_usdt)}${h.renovada ? ' · renovada' : ''}</li>`).join('')}</ul>` : ''}`;
+    <li><button class="item" data-ir="detalle" data-sub="${h.id}">${esc(h.servicio_nombre)}: ${fechaLarga(h.fecha_inicio)} al ${fechaConAnio(h.fecha_vence)} · ${usdt(h.precio_usdt)}${h.renovada ? ' · renovada' : ''}</button></li>`).join('')}</ul>` : ''}`;
 }
 
 // ----- Aviso -----
@@ -507,17 +509,42 @@ function vistaEditarCliente() {
 }
 
 // ----- Caja -----
+function historialMovimientos(lista, vacio) {
+  return lista.length ? lista.map((r) => `
+      <li class="item estatico"><span class="item-texto"><span class="item-nombre">${usdt(r.monto_usdt)}</span>
+      <span class="item-sub">${fechaHora(r.creado_en)}${r.nota ? ' · ' + esc(r.nota) : ''}</span></span></li>`).join('')
+    : `<li class="vacio">${vacio}</li>`;
+}
+
 function vistaCaja() {
   if (!E.datos) return '<p class="cargando">Cargando…</p>';
-  const caja = E.datos.caja || { capital_usdt: 0, ganancia_disponible_usdt: 0 };
+  const caja = E.datos.caja || {};
+  const capital = Number(caja.capital_usdt) || 0;
+  const usado = Number(caja.capital_usado_usdt) || 0;
+  const capDisp = Number(caja.capital_disponible_usdt ?? capital) || 0;
   const disp = Number(caja.ganancia_disponible_usdt) || 0;
   const t = tasaActual();
   return `
   <h2>Caja</h2>
-  <section class="tarjeta">
-    <p class="nota-clara">Capital del negocio (lo que te han costado los servicios)</p>
-    <p class="monto">${usdt(caja.capital_usdt)}</p>
-    ${t ? `<p class="nota-clara">${bs(caja.capital_usdt * t)}</p>` : ''}
+  <section class="tarjeta pila" aria-labelledby="t-capital">
+    <div><p class="nota-clara" id="t-capital">Capital disponible</p>
+    <p class="monto">${usdt(capDisp)}</p>
+    ${t ? `<p class="nota-clara">${bs(capDisp * t)}</p>` : ''}</div>
+    <dl class="datos">
+      <div><dt>Capital total (lo que te han costado los servicios)</dt><dd>${usdt(capital)}</dd></div>
+      <div><dt>Capital ya usado</dt><dd>${usdt(usado)}</dd></div>
+    </dl>
+    ${E.formCapital ? `
+    <form data-form="capital" class="pila" novalidate>
+      <h3>Usar capital</h3>
+      ${campo('monto', 'Monto a usar (USDT)', '', 'inputmode="decimal" autocomplete="off" required data-calc')}
+      <p class="nota-clara equiv-bs" aria-live="polite"></p>
+      <button type="button" class="btn-chico" data-accion="retirar-todo" data-valor="${capDisp}">Poner todo (${usdt(capDisp)})</button>
+      ${campo('nota', '¿En qué lo usaste? (opcional)', '', 'autocomplete="off" placeholder="Ej. compra de cuentas Netflix"')}
+      <p class="error" id="error-capital" role="alert"></p>
+      <button class="btn primario" type="submit">Guardar uso de capital</button>
+      <button class="btn secundario" type="button" data-accion="mostrar-capital">Cancelar</button>
+    </form>` : '<button class="btn primario" data-accion="mostrar-capital" aria-expanded="false">Usar capital</button>'}
   </section>
   <section class="tarjeta dorada pila">
     <div><p class="nota-dorada">Ganancia disponible</p>
@@ -526,20 +553,17 @@ function vistaCaja() {
     <form data-form="retiro" class="pila" novalidate>
       <h3>Retirar ganancia</h3>
       ${campo('monto', 'Monto a retirar (USDT)', '', 'inputmode="decimal" autocomplete="off" required data-calc')}
-      <p class="nota-dorada" id="retiro-bs" aria-live="polite"></p>
+      <p class="nota-dorada equiv-bs" aria-live="polite"></p>
       <button type="button" class="btn-chico" data-accion="retirar-todo" data-valor="${disp}">Poner todo (${usdt(disp)})</button>
       ${campo('nota', 'Nota (opcional)', '', 'autocomplete="off" placeholder="Ej. pago de alquiler"')}
       <p class="error" id="error-form" role="alert"></p>
       <button class="btn primario" type="submit">Retirar</button>
     </form>
   </section>
+  <h3>Historial de uso de capital</h3>
+  <ul class="lista" id="historial-capital">${historialMovimientos(E.datos.usosCapital || [], 'Aún no has usado capital.')}</ul>
   <h3>Historial de retiros</h3>
-  <ul class="lista">
-    ${E.datos.retiros.length ? E.datos.retiros.map((r) => `
-      <li class="item estatico"><span class="item-texto"><span class="item-nombre">${usdt(r.monto_usdt)}</span>
-      <span class="item-sub">${fechaHora(r.creado_en)}${r.nota ? ' · ' + esc(r.nota) : ''}</span></span></li>`).join('')
-    : '<li class="vacio">Aún no has hecho retiros.</li>'}
-  </ul>`;
+  <ul class="lista" id="historial-retiros">${historialMovimientos(E.datos.retiros, 'Aún no has hecho retiros.')}</ul>`;
 }
 
 // ----- Ajustes -----
@@ -605,6 +629,7 @@ function vistaAjustes() {
   <section class="tarjeta pila" aria-labelledby="t-cuenta">
     <h3 id="t-cuenta">Cuenta</h3>
     <p>Entraste como <b>${esc(E.usuario?.email || '')}</b></p>
+    <p class="nota-clara">Núcleo Play, versión 1.1</p>
     <button class="btn peligro" data-accion="salir">Cerrar sesión</button>
   </section>`;
 }
@@ -648,7 +673,7 @@ function confirmar(texto, si = 'Sí', no = 'No') {
     const dlg = document.createElement('dialog');
     dlg.className = 'dialogo';
     dlg.setAttribute('aria-labelledby', 'dlg-t');
-    dlg.innerHTML = `<p id="dlg-t" class="texto-grande">${esc(texto)}</p>
+    dlg.innerHTML = `<p id="dlg-t" class="texto-grande" style="outline:none">${esc(texto)}</p>
       <div class="pila"><button class="btn primario" value="si">${esc(si)}</button>
       <button class="btn secundario" value="no">${esc(no)}</button></div>`;
     document.body.appendChild(dlg);
@@ -656,7 +681,9 @@ function confirmar(texto, si = 'Sí', no = 'No') {
     dlg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) cerrar(b.value === 'si'); });
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); cerrar(false); });
     dlg.showModal();
-    dlg.querySelector('button[value="si"]').focus();
+    const msj = dlg.querySelector('#dlg-t');
+    msj.setAttribute('tabindex', '-1');
+    msj.focus();
   });
 }
 
@@ -741,6 +768,56 @@ $app.addEventListener('click', async (ev) => {
       f.monto.value = String(Math.floor(Number(d.valor) * 100) / 100).replace('.', ',');
       actualizarResumenes();
       f.monto.focus();
+      break;
+    }
+    case 'mostrar-capital':
+      E.formCapital = !E.formCapital;
+      dibujar();
+      if (E.formCapital) document.querySelector('form[data-form="capital"] input')?.focus();
+      else document.querySelector('[data-accion="mostrar-capital"]')?.focus();
+      break;
+    case 'eliminar-venta': {
+      const s = suscripcion(d.sub);
+      if (!s) return;
+      const anterior = s.renovada ? null : D.ventaAnterior(s, E.datos.historial);
+      const caja = E.datos.caja || {};
+      const nuevaGan = (Number(caja.ganancia_disponible_usdt) || 0) - Number(s.ganancia_usdt);
+      const nuevoCap = (Number(caja.capital_disponible_usdt) || 0) - Number(s.costo_usdt);
+      let txt = `¿Eliminar la venta de ${s.servicio_nombre} de ${s.cliente_nombre} (${usdt(s.precio_usdt)})? No se puede deshacer.\n\n` +
+        `La caja quedará así: capital disponible ${usdt(nuevoCap)}, ganancia disponible ${usdt(nuevaGan)}.`;
+      if (anterior) txt += `\n\nComo era una renovación, la venta anterior (vence el ${fechaLarga(anterior.fecha_vence)}) vuelve a quedar pendiente.`;
+      if (nuevaGan < 0 || nuevoCap < 0) txt += '\n\nAtención: ya retiraste o usaste parte de ese dinero, por eso la caja quedará en negativo.';
+      if (!(await confirmar(txt, 'Sí, eliminar venta', 'No, cancelar'))) return;
+      try {
+        await D.eliminarVenta(s, E.datos.historial);
+        await recargar();
+        avisar('Venta eliminada. La caja se recalculó.');
+        E.pila = [];
+        if (anterior) ir('detalle', { sub: anterior.id }, { reemplazar: true });
+        else ir('inicio', {}, { reemplazar: true });
+      } catch (e) { avisar(D.mensajeError(e), 'error'); }
+      break;
+    }
+    case 'eliminar-cliente': {
+      const c = porId(E.datos.clientes, d.cliente);
+      if (!c) return;
+      const ventas = E.datos.historial.filter((h) => h.cliente_id === c.id);
+      const costo = ventas.reduce((a, v) => a + Number(v.costo_usdt), 0);
+      const gan = ventas.reduce((a, v) => a + Number(v.ganancia_usdt), 0);
+      const caja = E.datos.caja || {};
+      const nuevaGan = (Number(caja.ganancia_disponible_usdt) || 0) - gan;
+      const nuevoCap = (Number(caja.capital_disponible_usdt) || 0) - costo;
+      let txt = `¿Eliminar a ${c.nombre} y sus ${ventas.length} ${ventas.length === 1 ? 'venta' : 'ventas'}? No se puede deshacer.\n\n` +
+        `La caja quedará así: capital disponible ${usdt(nuevoCap)}, ganancia disponible ${usdt(nuevaGan)}.`;
+      if (nuevaGan < 0 || nuevoCap < 0) txt += '\n\nAtención: ya retiraste o usaste parte de ese dinero, por eso la caja quedará en negativo.';
+      if (!(await confirmar(txt, 'Sí, eliminar cliente', 'No, cancelar'))) return;
+      try {
+        await D.eliminarCliente(c);
+        await recargar();
+        avisar(`${c.nombre} fue eliminado. La caja se recalculó.`);
+        E.pila = [];
+        ir('inicio', {}, { reemplazar: true });
+      } catch (e) { avisar(D.mensajeError(e), 'error'); }
       break;
     }
     case 'editar-opcion':
@@ -916,6 +993,27 @@ $app.addEventListener('submit', async (ev) => {
         avisar(`Retiro de ${usdt(monto)} guardado.`);
         document.querySelector('main h2')?.focus();
       } catch (e) { ocupado(boton, false); fallo(D.mensajeError(e)); }
+      return;
+    }
+
+    if (tipo === 'capital') {
+      const monto = aNumero(f.monto.value);
+      const disp = Number(E.datos.caja?.capital_disponible_usdt) || 0;
+      const errC = document.getElementById('error-capital');
+      const fallaC = (msg) => { errC.textContent = msg; avisar(msg, 'error'); };
+      errC.textContent = '';
+      if (!Number.isFinite(monto) || monto <= 0) return fallaC('Escribe cuánto capital usaste, en USDT.');
+      if (monto > disp + 1e-9) return fallaC(`No puedes usar más capital del disponible. Disponible: ${usdt(disp)}.`);
+      if (!(await confirmar(`¿Registrar que usaste ${usdt(monto)} del capital?`, 'Sí, registrar', 'No'))) return;
+      ocupado(boton, true);
+      try {
+        await D.usarCapital(monto, f.nota.value);
+        E.formCapital = false;
+        await recargar();
+        dibujar();
+        avisar(`Uso de capital de ${usdt(monto)} guardado.`);
+        document.querySelector('main h2')?.focus();
+      } catch (e) { ocupado(boton, false); fallaC(D.mensajeError(e)); }
       return;
     }
 
