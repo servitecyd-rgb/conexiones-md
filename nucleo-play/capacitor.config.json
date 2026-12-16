@@ -1,0 +1,17 @@
+{
+  "appId": "com.nucleoplay.app",
+  "appName": "Núcleo Play",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#080606"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_nucleo",
+      "iconColor": "#e8b960"
+    },
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}
