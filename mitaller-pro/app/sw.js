@@ -1,6 +1,6 @@
 /* Funciona sin internet. Sirve la copia guardada y la renueva para la próxima vez. */
-const CACHE = 'taller-v4';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/sync.js', 'js/calc.js', 'js/db.js', 'js/plantillas.js', 'js/core.js', 'js/equipos.js', 'js/gestion.js', 'js/app.js',
+const CACHE = 'taller-v5';
+const FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/sync.js', 'js/licencia.js', 'js/calc.js', 'js/db.js', 'js/plantillas.js', 'js/core.js', 'js/equipos.js', 'js/gestion.js', 'js/app.js',
   'manifest.webmanifest', 'fonts/titulos.woff2', 'fonts/texto.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));

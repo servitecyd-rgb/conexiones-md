@@ -128,7 +128,24 @@
     return out;
   }
 
-  const api = { same, merge3, setDec, setCountry, toCents, split, investment, price, paid, settle, funds, stockMap, avgCost, usdFromVes, vesFromUsd, waPhone, isClosed, CLOSED };
+  /* Prueba gratis. lic = { ends, active, seen }: "seen" es la hora más alta que ha visto el teléfono
+     (o la del servidor), así atrasar el reloj no alarga la prueba. */
+  const TRIAL_DAYS = 15, DAY = 864e5;
+  function license(l, now) {
+    if (!l) return { state: 'prueba', days: TRIAL_DAYS };
+    if (l.active) return { state: 'activa', days: 0 };
+    const left = l.ends - Math.max(now, l.seen || 0);
+    return left > 0 ? { state: 'prueba', days: Math.ceil(left / DAY) } : { state: 'vencida', days: 0 };
+  }
+  // "mt-abcd 2345-wxyz" -> "ABCD2345WXYZ". Sin 0, O, 1 ni I para que no se confundan.
+  function normCode(s) {
+    let v = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (v.length === 14 && v.startsWith('MT')) v = v.slice(2);
+    return v;
+  }
+  const validCode = s => /^[2-9A-HJ-NP-Z]{12}$/.test(normCode(s));
+
+  const api = { TRIAL_DAYS, license, normCode, validCode, same, merge3, setDec, setCountry, toCents, split, investment, price, paid, settle, funds, stockMap, avgCost, usdFromVes, vesFromUsd, waPhone, isClosed, CLOSED };
   root.Calc = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

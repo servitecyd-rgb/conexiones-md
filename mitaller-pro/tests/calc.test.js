@@ -57,3 +57,23 @@ test('pesos sin centavos y WhatsApp por país', () => {
   C.setCountry('51', 9); assert.equal(C.waPhone('987654321'), '51987654321');
   C.setCountry('58', 10); assert.equal(C.waPhone('0412-0565259'), '584120565259');
 });
+
+test('prueba de 15 días: cuenta días y vence', () => {
+  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 15 * D, active: false, seen: t0 };
+  assert.deepEqual(C.license(lic, t0), { state: 'prueba', days: 15 });
+  assert.deepEqual(C.license(lic, t0 + 14 * D + 1), { state: 'prueba', days: 1 });
+  assert.deepEqual(C.license(lic, t0 + 15 * D), { state: 'vencida', days: 0 });
+  assert.equal(C.license({ ...lic, active: true }, t0 + 99 * D).state, 'activa');
+  assert.equal(C.license(null, t0).state, 'prueba');
+});
+test('atrasar el reloj no alarga la prueba', () => {
+  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 15 * D, active: false, seen: t0 + 16 * D };
+  assert.equal(C.license(lic, t0 + 2 * D).state, 'vencida');
+  assert.equal(C.license({ ...lic, seen: t0 + 10 * D }, t0).days, 5);
+});
+test('código de activación: se acepta con o sin guiones y MT', () => {
+  assert.equal(C.normCode('mt-abcd 2345-wxyz'), 'ABCD2345WXYZ');
+  assert.equal(C.normCode('ABCD2345WXYZ'), 'ABCD2345WXYZ');
+  assert.ok(C.validCode('MT-ABCD-2345-WXYZ') && C.validCode('abcd2345wxyz'));
+  assert.ok(!C.validCode('MT-ABCD-2345-WXY') && !C.validCode('MT-ABC0-2345-WXYZ') && !C.validCode(''));
+});

@@ -88,7 +88,8 @@ async function runSync() {
       }
       continue;
     }
-    netState = 'ok';
+    netState = res.held ? 'vencida' : 'ok'; // vencida: el servidor no guarda, lo pendiente espera a la activación
+    if (await applyLicense(res.license)) changed = true;
     const busy = uiBusy();
     const finish = async key => { const now = await DB.get('outbox', key.id); if (now && now.stamp === key.stamp) await DB.delRaw('outbox', key.id); };
     const find = x => sent.findIndex(e => e.store === x.store && e.rid === x.id);
@@ -122,7 +123,7 @@ async function runSync() {
     }
     cloud.at = Date.now(); await saveCloud();
     const left = await DB.all('outbox');
-    if (busy || (!left.length && !res.more && author === me.id)) break;
+    if (busy || res.held || (!left.length && !res.more && author === me.id)) break;
   }
   if (changed) { await reload(); if (me && !uiBusy()) render(); }
 }
@@ -135,7 +136,7 @@ async function paintNet() {
   const n = (await DB.all('outbox')).length;
   const ok = netState === 'ok' && !n;
   el.hidden = false; el.className = ok ? 'ok' : 'wait';
-  el.textContent = ok ? 'Al día' : netState === 'ok' ? 'Subiendo' : n ? `Sin conexión, ${n} por subir` : 'Sin conexión';
+  el.textContent = ok ? 'Al día' : netState === 'vencida' ? `Sin activar, ${n} por subir` : netState === 'ok' ? 'Subiendo' : n ? `Sin conexión, ${n} por subir` : 'Sin conexión';
 }
 
 /* ---- Conectar este teléfono ---- */
@@ -146,7 +147,7 @@ async function loginMember(code, id, pinHash) {
 }
 async function uploadShop(code) {
   const locals = [...S.users];
-  const r = await rpc('tm_setup', { p_code: code, p_members: locals.map(u => ({ id: u.id, name: u.name, role: u.role, weights: u.weights, sales: u.sales, active: u.active, pin: u.pin })) });
+  const r = await rpc('tm_setup', { p_code: code, p_shop: lic && lic.shop, p_started: lic && trialStart(), p_members: locals.map(u => ({ id: u.id, name: u.name, role: u.role, weights: u.weights, sales: u.sales, active: u.active, pin: u.pin })) });
   if (!r.ok) throw new Error('No se pudo crear el taller en la nube (' + r.error + ')');
   cloud = { id: 'sync', code, cursors: {}, creds: {}, at: 0 };
   await saveCloud();
@@ -157,7 +158,7 @@ async function uploadShop(code) {
 }
 async function joinShop(code, members) {
   cloud = { id: 'sync', code, cursors: {}, creds: {}, at: 0 };
-  await DB.replaceAll({ kv: [S.cfg, cloud], users: members });
+  await DB.replaceAll({ kv: [S.cfg, cloud, ...(lic ? [lic] : [])], users: members }); // la licencia la corrige el servidor al sincronizar
   await reload();
 }
 function cloudSheet() {

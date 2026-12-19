@@ -9,6 +9,11 @@ async def phone(b):
         f=APP/(route.request.url.split('conexionesmd.app/')[1].split('#')[0] or 'index.html')
         await route.fulfill(body=f.read_bytes(),content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
     await ctx.route('https://taller.conexionesmd.app/**',app)
+    async def api(route):  # el servidor no se usa aquí: la licencia responde "sin registrar" y la app sigue con lo local
+        cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
+        if route.request.method=='OPTIONS': return await route.fulfill(status=204,headers=cors)
+        await route.fulfill(status=200,content_type='application/json',headers=cors,body='{"ok":false,"error":"taller"}')
+    await ctx.route('https://*.supabase.co/**',api)
     await ctx.add_init_script("window.Android={share:()=>true,get:(u,id)=>setTimeout(()=>netReply(id,JSON.stringify({promedio:939.32,fechaActualizacion:'2026-12-11'})),10)}")
     pg=await ctx.new_page(); pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m: m.type=='error' and errs.append(m.text)); pg.set_default_timeout(6000)
     await pg.goto(URL); return pg

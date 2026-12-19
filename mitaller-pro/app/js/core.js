@@ -87,7 +87,10 @@ const select = (label, name, options, current) => h`<label class="f"><span>${lab
   h`<option value="${v}" ${v === current ? raw('selected') : ''}>${t}</option>`)}</select></label>`;
 const area = (label, name, value = '', ph = '') => h`<label class="f"><span>${label}</span><textarea name="${name}" rows="3" placeholder="${ph}">${value}</textarea></label>`;
 
+// Con la prueba vencida no se guarda nada nuevo (salvo ajustes, PIN y actividad)
+const assertOpen = store => { if (blocked() && !['kv', 'log', 'users'].includes(store)) throw new Error('la prueba gratis terminó. Activa la app para seguir anotando'); };
 async function save(store, obj) {
+  assertOpen(store);
   await DB.put(store, obj);
   if (store === 'kv') return;
   const list = S[store], i = list.findIndex(x => x.id === obj.id), before = list[i];
@@ -95,6 +98,7 @@ async function save(store, obj) {
   for (const text of describe(store, before, obj)) await record(text);
 }
 async function remove(store, id) {
+  assertOpen(store);
   const before = S[store].find(x => x.id === id);
   await DB.del(store, id); S[store] = S[store].filter(x => x.id !== id);
   for (const text of describe(store, before, null)) await record(text);

@@ -4,7 +4,13 @@ create extension if not exists pgcrypto with schema extensions;
 create schema if not exists app;
 revoke all on schema app from public;
 
-create table app.team (id int primary key default 1 check (id = 1), code_hash text not null);
+create table app.team (id int primary key default 1 check (id = 1), code_hash text not null, shop_id text);
+-- Prueba gratis de 15 días y activación. La fecha que vale es la del servidor, no la del teléfono.
+create table app.licenses (shop_id text primary key, trial_started_at timestamptz not null default now(), activated_at timestamptz,
+  code_hash text, created_at timestamptz not null default now());
+-- Códigos de activación que genera el dueño del producto. Se guardan cifrados; cada uno sirve para un solo taller.
+create table app.activation_codes (code_hash text primary key, note text not null default '', created_at timestamptz not null default now(),
+  used_at timestamptz, used_by text);
 create table app.members (
   id text primary key, name text not null, role text not null check (role in ('admin','tecnico')),
   weights jsonb not null default '[1,1,1]', sales boolean not null default false, active boolean not null default true,
@@ -25,6 +31,8 @@ alter table app.members enable row level security;
 alter table app.sessions enable row level security;
 alter table app.records enable row level security;
 alter table app.history enable row level security;
+alter table app.licenses enable row level security;
+alter table app.activation_codes enable row level security;
 
 create function app.keep_history() returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -49,6 +57,68 @@ create function app.who(p_token text) returns app.members language sql stable se
   where s.token_hash = sha256(convert_to(coalesce(p_token,''), 'UTF8')) and m.active;
 $$;
 
+/* ---- Prueba y activación ---- */
+create function app.norm_code(p text) returns text language plpgsql immutable set search_path = '' as $$
+declare v text := upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g'));
+begin
+  if length(v) = 14 and left(v, 2) = 'MT' then v := substr(v, 3); end if;
+  return v;
+end $$;
+create function app.code_digest(p text) returns text language sql immutable set search_path = '' as $$
+  select encode(sha256(convert_to(app.norm_code(p), 'UTF8')), 'hex');
+$$;
+/* Solo el dueño del producto la usa (editor SQL de Supabase o server/nuevo_codigo.sh). Devuelve el código una sola vez. */
+create function app.new_activation_code(p_note text default '') returns text language plpgsql volatile set search_path = '' as $$
+declare a text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; b bytea := extensions.gen_random_bytes(12); s text := '';
+begin
+  for i in 0..11 loop s := s || substr(a, (get_byte(b, i) % 32) + 1, 1); end loop;
+  insert into app.activation_codes (code_hash, note) values (app.code_digest(s), coalesce(p_note, ''));
+  return 'MT-' || substr(s, 1, 4) || '-' || substr(s, 5, 4) || '-' || substr(s, 9, 4);
+end $$;
+create function app.ms(t timestamptz) returns bigint language sql immutable set search_path = '' as $$
+  select floor(extract(epoch from t) * 1000)::bigint;
+$$;
+create function app.license_json(p_shop text) returns jsonb language sql stable set search_path = '' as $$
+  select case when l.shop_id is null then null else jsonb_build_object('shop', l.shop_id, 'activated', l.activated_at is not null,
+    'ends', app.ms(l.trial_started_at + interval '15 days'), 'now', app.ms(now()),
+    'status', case when l.activated_at is not null then 'activa' when now() < l.trial_started_at + interval '15 days' then 'prueba' else 'vencida' end) end
+  from (select 1) d left join app.licenses l on l.shop_id = p_shop;
+$$;
+-- Se puede anotar si está activada, si sigue en prueba o si el taller es anterior a la prueba (sin shop_id)
+create function app.license_open(p_shop text) returns boolean language sql stable set search_path = '' as $$
+  select coalesce((select l.activated_at is not null or now() < l.trial_started_at + interval '15 days' from app.licenses l where l.shop_id = p_shop), true);
+$$;
+create function app.register_shop(p_shop text, p_started bigint) returns boolean language plpgsql volatile set search_path = '' as $$
+begin
+  if coalesce(p_shop, '') !~ '^[a-z0-9]{6,40}$' then return false; end if;
+  -- El teléfono dice cuándo creó el taller, pero nunca puede ser después de ahora (no se alarga la prueba)
+  insert into app.licenses (shop_id, trial_started_at)
+  values (p_shop, least(now(), coalesce(to_timestamp(p_started / 1000.0), now()))) on conflict (shop_id) do nothing;
+  return true;
+end $$;
+
+/* Registra el taller (la primera vez) y dice cuántos días le quedan, con la hora del servidor */
+create function public.tm_license(p_shop text, p_started bigint default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.register_shop(p_shop, p_started) then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  return jsonb_build_object('ok', true, 'license', app.license_json(p_shop));
+end $$;
+
+/* Activa un taller con un código. Un código sirve para un solo taller. */
+create function public.tm_activate(p_shop text, p_code text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare l app.licenses; c app.activation_codes; v_hash text := app.code_digest(p_code);
+begin
+  select * into l from app.licenses where shop_id = p_shop for update;
+  if l.shop_id is null then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  if l.activated_at is not null then return jsonb_build_object('ok', true, 'license', app.license_json(p_shop)); end if;
+  select * into c from app.activation_codes where code_hash = v_hash for update;
+  if c.code_hash is null then return jsonb_build_object('ok', false, 'error', 'codigo'); end if;
+  if c.used_by is not null and c.used_by <> p_shop then return jsonb_build_object('ok', false, 'error', 'usado'); end if;
+  update app.activation_codes set used_at = now(), used_by = p_shop where code_hash = v_hash;
+  update app.licenses set activated_at = now(), code_hash = v_hash where shop_id = p_shop;
+  return jsonb_build_object('ok', true, 'license', app.license_json(p_shop));
+end $$;
+
 create function public.tm_connect(p_code text) returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
   if not app.code_ok(p_code) then return jsonb_build_object('ok', false, 'error', 'codigo'); end if;
@@ -56,7 +126,7 @@ begin
 end $$;
 
 -- Solo funciona una vez, cuando todavía no hay usuarios
-create function public.tm_setup(p_code text, p_members jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+create function public.tm_setup(p_code text, p_members jsonb, p_shop text default null, p_started bigint default null) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m jsonb; i int := 0;
 begin
   if not app.code_ok(p_code) then return jsonb_build_object('ok', false, 'error', 'codigo'); end if;
@@ -70,6 +140,7 @@ begin
     values (m->>'id', m->>'name', m->>'role', coalesce(m->'weights','[1,1,1]'), coalesce((m->>'sales')::boolean,false),
       coalesce((m->>'active')::boolean,true), chr(64 + i), extensions.crypt(m->>'pin', extensions.gen_salt('bf')));
   end loop;
+  if app.register_shop(p_shop, p_started) then update app.team set shop_id = p_shop; end if; -- la prueba sigue la del teléfono que crea el taller
   return jsonb_build_object('ok', true, 'members', app.members_json());
 end $$;
 
@@ -97,11 +168,15 @@ create function public.tm_sync(p_token text, p_changes jsonb default '[]', p_sin
 language plpgsql security definer set search_path = '' as $$
 declare
   me app.members := app.who(p_token); c jsonb; r app.records; v_store text; v_id text; v_data jsonb; v_del boolean; v_base bigint; v_rev bigint;
-  allowed boolean; applied jsonb := '[]'; conflicts jsonb := '[]'; rejected jsonb := '[]'; rows jsonb; v_cursor bigint; n int; admin boolean;
+  allowed boolean; v_shop text; v_open boolean; held boolean := false; applied jsonb := '[]'; conflicts jsonb := '[]'; rejected jsonb := '[]'; rows jsonb; v_cursor bigint; n int; admin boolean;
 begin
   if me.id is null then return jsonb_build_object('ok', false, 'error', 'sesion'); end if;
   admin := me.role = 'admin';
   perform pg_advisory_xact_lock(7002); -- así ningún teléfono se salta un cambio a medio guardar
+  select t.shop_id into v_shop from app.team t;
+  v_open := app.license_open(v_shop);
+  -- Prueba vencida: no se guarda nada, pero tampoco se descarta. Los cambios esperan en el teléfono hasta activar.
+  if not v_open and jsonb_array_length(coalesce(p_changes, '[]')) > 0 then held := true; p_changes := '[]'; end if;
   for c in select * from jsonb_array_elements(coalesce(p_changes, '[]')) loop
     v_store := c->>'store'; v_id := c->>'id'; v_del := coalesce((c->>'deleted')::boolean, false);
     v_data := case when v_del then null else c->'data' end; v_base := coalesce((c->>'base_rev')::bigint, 0);
@@ -137,7 +212,8 @@ begin
     order by q.rev limit 300) x;
 
   return jsonb_build_object('ok', true, 'applied', applied, 'conflicts', conflicts, 'rejected', rejected, 'rows', rows,
-    'cursor', coalesce(v_cursor, p_since, 0), 'more', n = 300, 'members', app.members_json(), 'me', app.public_member(me));
+    'cursor', coalesce(v_cursor, p_since, 0), 'more', n = 300, 'members', app.members_json(), 'me', app.public_member(me),
+    'held', held, 'license', app.license_json(v_shop));
 end $$;
 
 create function public.tm_photo(p_token text, p_id text) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -179,5 +255,6 @@ begin
 end $$;
 
 revoke execute on all functions in schema public from public;
-grant execute on function public.tm_connect(text), public.tm_setup(text, jsonb), public.tm_login(text, text, text),
+grant execute on function public.tm_connect(text), public.tm_setup(text, jsonb, text, bigint), public.tm_login(text, text, text),
+  public.tm_license(text, bigint), public.tm_activate(text, text),
   public.tm_sync(text, jsonb, bigint), public.tm_photo(text, text), public.tm_save_member(text, jsonb) to anon;

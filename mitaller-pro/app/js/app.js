@@ -23,9 +23,9 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.1. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
-  if (!isAdmin()) return common;
-  return h`<h3>Usuarios y porcentajes</h3>
+    <p class="hint">Versión 2.2. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+  if (!isAdmin()) return h`${licSettings()}${common}`;
+  return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}
     <button class="btn wide" data-act="newuser">Agregar usuario</button>
     <h3>Sincronización</h3>
@@ -99,7 +99,7 @@ function userSheet(id) {
 }
 
 const appActions = {
-  rate: () => rateSheet(), csv: () => exportCsv(),
+  rate: () => rateSheet(), csv: () => exportCsv(), license: () => licenseSheet(),
   biz() {
     const c = S.cfg;
     sheet('Tu negocio', h`${field('Nombre', 'name', c.name)}${field('Dirección', 'address', c.address)}${field('WhatsApp o teléfono', 'phone', c.phone)}${field('Horario', 'hours', c.hours)}${field('Garantía usual (meses)', 'warranty', c.warranty, 'type="number" min="0" max="24"')}
@@ -251,7 +251,8 @@ async function restore(file) {
   if (!valid) return toast('Ese archivo no es un respaldo válido');
   confirmSheet('Restaurar respaldo', `Reemplaza todo lo que hay en este teléfono por el respaldo del ${dtime(data.at)}: ${data.orders.length} órdenes y ${data.products.length} artículos.`, 'Reemplazar todo', async () => {
     // Un respaldo de la versión 1 no trae usuarios: se conservan los de este teléfono
-    await DB.replaceAll({ ...data, users: data.users && data.users.length ? data.users : S.users, log: data.log || S.log });
+    const kv = [...data.kv.filter(x => x.id !== 'lic'), ...(lic ? [lic] : [])]; // la prueba es del teléfono, no del respaldo
+    await DB.replaceAll({ ...data, kv, users: data.users && data.users.length ? data.users : S.users, log: data.log || S.log });
     await loadState(); await adopt(); await signIn(); toast('Respaldo restaurado');
   });
 }
@@ -283,7 +284,8 @@ function render() {
   document.documentElement.dataset.theme = S.cfg.theme; applyBrand();
   $('#top').innerHTML = val(h`${back ? h`<a class="ico" href="${back}" aria-label="Volver">${icon('back')}</a>` : ''}<h1>${key === 'inicio' ? S.cfg.name : key === 'dinero' && !isAdmin() ? 'Mi pago' : heading}</h1>
     ${uses('bs') ? h`<button class="rate" data-act="rate">${rateLabel()}</button>` : ''}<a class="ico" href="#/ajustes" aria-label="Ajustes">${icon('gear')}</a><span id="net" hidden></span>`);
-  main.innerHTML = val(view(arg));
+  const locked = blocked() && { recibir: 'recibir más ' + W.nouns(), editar: 'editar órdenes', venta: 'registrar ventas' }[key];
+  main.innerHTML = val(licBanner(key)) + val(locked ? blockedView(locked) : view(arg));
   const tab = { orden: 'ordenes', editar: 'ordenes', producto: 'inventario', tecnico: 'dinero', reportes: 'dinero', actividad: 'dinero', clientes: 'dinero', cliente: 'dinero' }[key] || key;
   $('#nav').innerHTML = val([['inicio', 'home', 'Inicio'], ['ordenes', T().icon, W.Nouns()], ['recibir', 'plus', 'Recibir'], ['inventario', 'box', 'Inventario'], ['dinero', 'money', isAdmin() ? 'Dinero' : 'Mi pago']]
     .map(([r, i, t]) => h`<a href="#/${r}" class="${r === 'recibir' ? 'main' : ''}" ${r === tab ? raw('aria-current="page"') : ''}>${icon(i)}<span>${t}</span></a>`));
@@ -295,7 +297,7 @@ function render() {
 const ACTIONS = Object.assign({}, orderActions, gestionActions, appActions);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
-  if (b) { e.preventDefault(); ACTIONS[b.dataset.act](b.dataset.id, b.dataset.i === undefined ? undefined : Number(b.dataset.i)); return; }
+  if (b) { e.preventDefault(); if (!guard(b.dataset.act)) return; ACTIONS[b.dataset.act](b.dataset.id, b.dataset.i === undefined ? undefined : Number(b.dataset.i)); return; }
   const r = e.target.closest('[data-range]');
   if (r) {
     const today = dayKey(Date.now()), v = r.dataset.range;
@@ -310,6 +312,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if ((t.dataset.status || t.dataset.photo || t.hasAttribute('data-restore')) && !guard('editar')) { t.value = ''; render(); return; }
   if (t.dataset.status) setStatus(t.dataset.status, t.value);
   else if (t.dataset.photo && t.files[0]) addPhoto(t.dataset.photo, t.files[0]).catch(() => toast('No se pudo guardar la foto'));
   else if (t.hasAttribute('data-restore') && t.files[0]) { await restore(t.files[0]); t.value = ''; }
@@ -324,7 +327,7 @@ let sending = false;
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'intake') return;
   e.preventDefault();
-  if (sending) return;
+  if (sending || !guard('editar')) return;
   sending = true;
   try { await submitIntake(e.target); } catch (err) { toast('No se pudo guardar: ' + err.message); }
   sending = false;
@@ -334,6 +337,7 @@ async function loadState() {
   for (const s of ['orders', 'products', 'sales', 'clients', 'movements', 'users', 'log']) S[s] = await DB.all(s);
   S.cfg = { ...DEFAULT_CFG, ...(await DB.get('kv', 'cfg')) };
   cloud = (await DB.get('kv', 'sync')) || null;
+  lic = (await DB.get('kv', 'lic')) || null;
 }
 
 /* ---- Acceso ---- */
@@ -408,7 +412,7 @@ function bizStep() {
     async (d, f) => {
       if (!d.name.trim()) return void ($('.err', f).textContent = 'Escribe el nombre de tu taller.');
       Object.assign(c, { name: d.name.trim(), phone: d.phone.trim(), address: d.address.trim(), money: d.money, color: d.color || 'naranja', setupDone: true });
-      applyShop(); await saveCfg(); setup();
+      applyShop(); await saveCfg(); await startTrial(); setup(); // aquí se crea el taller: arranca la prueba
     }).querySelector('[data-back]').onclick = welcome;
   $('#lock').querySelectorAll('[name=color]').forEach(r => r.onchange = () => { c.color = r.value; applyBrand(); }); // vista previa del color
 }
@@ -445,10 +449,14 @@ async function adopt() {
   await loadState();
   document.documentElement.dataset.theme = S.cfg.theme; applyShop();
   window.addEventListener('hashchange', () => { if ($('#sheet').open) $('#sheet').close(); render(); });
+  if (!lic && S.cfg.setupDone) await startTrial(); // instalaciones de antes de la prueba: arranca hoy
+  await touchLic();
   signIn();
   const refresh = async () => { if (await fetchRates(false) && me && !$('#sheet').open && !$('#intake')) render(); };
-  refresh();
-  window.addEventListener('online', () => { refresh(); syncNow(); });
+  refresh(); checkLicense();
+  window.addEventListener('online', () => { refresh(); syncNow(); checkLicense(); });
+  setInterval(async () => { const was = licState().state; await touchLic(); if (licState().state !== was && me && !$('#sheet').open && !$('#intake')) render(); }, 60e3);
+  setInterval(checkLicense, 3600e3);
   window.addEventListener('offline', () => { netState = 'sin'; paintNet(); });
   setInterval(() => { if (!document.hidden) syncNow(); }, 15000);
   $('#sheet').addEventListener('close', () => setTimeout(syncNow, 300));
