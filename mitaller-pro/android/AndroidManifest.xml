@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.conexionesmd.taller" android:versionCode="4" android:versionName="2.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.conexionesmd.mitaller" android:versionCode="5" android:versionName="2.2">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="Taller MD" android:icon="@mipmap/ic_launcher" android:theme="@style/App" android:allowBackup="true">
+    <application android:label="Mi Taller" android:icon="@mipmap/ic_launcher" android:theme="@style/App" android:allowBackup="true">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode">
             <intent-filter>
@@ -10,6 +10,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <provider android:name=".Files" android:authorities="com.conexionesmd.taller.files" android:exported="false" android:grantUriPermissions="true"/>
+        <provider android:name=".Files" android:authorities="com.conexionesmd.mitaller.files" android:exported="false" android:grantUriPermissions="true"/>
     </application>
 </manifest>

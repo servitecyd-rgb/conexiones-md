@@ -1,14 +1,14 @@
 # Plantillas de taller y monedas: bienvenida, recepción y datos en cada tipo
 import asyncio, mimetypes, pathlib, sys
 from playwright.async_api import async_playwright
-APP=pathlib.Path(str(pathlib.Path(__file__).resolve().parent.parent/'app')); URL='https://taller.conexionesmd.app/index.html'; errs=[]
+APP=pathlib.Path(str(pathlib.Path(__file__).resolve().parent.parent/'app')); URL='https://mitaller.conexionesmd.app/index.html'; errs=[]
 SHOTS=pathlib.Path('/tmp/pro'); SHOTS.mkdir(exist_ok=True)
 async def phone(b):
     ctx=await b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,locale='es-CO')
     async def app(route):
         f=APP/(route.request.url.split('conexionesmd.app/')[1].split('#')[0] or 'index.html')
         await route.fulfill(body=f.read_bytes(),content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
-    await ctx.route('https://taller.conexionesmd.app/**',app)
+    await ctx.route('https://mitaller.conexionesmd.app/**',app)
     async def api(route):  # el servidor no se usa aquí: la licencia responde "sin registrar" y la app sigue con lo local
         cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
         if route.request.method=='OPTIONS': return await route.fulfill(status=204,headers=cors)

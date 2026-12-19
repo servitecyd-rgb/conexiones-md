@@ -3,7 +3,7 @@ import asyncio, json, mimetypes, pathlib, sys
 sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parent)); from mockapi import call
 from playwright.async_api import async_playwright
 NEW=pathlib.Path(str(pathlib.Path(__file__).resolve().parent.parent/'app')); OLD=NEW
-URL='https://taller.conexionesmd.app/index.html'; errs=[]
+URL='https://mitaller.conexionesmd.app/index.html'; errs=[]
 
 class Phone:
     def __init__(s,name,assets=NEW): s.name=name; s.assets=assets; s.online=True
@@ -18,7 +18,7 @@ class Phone:
             if r.method=='OPTIONS': return await route.fulfill(status=204,headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'})
             try: out=call(r.url.split('/rpc/')[1], r.post_data_json); await route.fulfill(status=200,content_type='application/json',headers={'Access-Control-Allow-Origin':'*'},body=json.dumps(out))
             except Exception as e: errs.append(f'API {e}'); await route.fulfill(status=500,headers={'Access-Control-Allow-Origin':'*'},body='x')
-        await s.ctx.route('https://taller.conexionesmd.app/**',app)
+        await s.ctx.route('https://mitaller.conexionesmd.app/**',app)
         await s.ctx.route('https://*.supabase.co/**',api)
         await s.ctx.add_init_script("""window.Android={share:()=>true,get:(u,id)=>setTimeout(()=>netReply(id,JSON.stringify({promedio:939.32,fechaActualizacion:'2026-12-11'})),10)}""")
         s.pg=await s.ctx.new_page(); s.pg.on('pageerror',lambda e:errs.append(f'{s.name}: {e}'))

@@ -3,7 +3,7 @@
 import asyncio, json, mimetypes, pathlib, sys, time, psycopg
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); from mockapi import call, DSN
 from playwright.async_api import async_playwright
-APP = pathlib.Path(__file__).resolve().parent.parent / 'app'; URL = 'https://taller.conexionesmd.app/index.html'; errs = []
+APP = pathlib.Path(__file__).resolve().parent.parent / 'app'; URL = 'https://mitaller.conexionesmd.app/index.html'; errs = []
 SHOTS = pathlib.Path('/tmp/prueba'); SHOTS.mkdir(exist_ok=True)
 DAY = 864e5
 def sql(q, *a):
@@ -25,7 +25,7 @@ class Phone:
             if r.method == 'OPTIONS': return await route.fulfill(status=204, headers=cors)
             try: out = call(r.url.split('/rpc/')[1], r.post_data_json); await route.fulfill(status=200, content_type='application/json', headers=cors, body=json.dumps(out))
             except Exception as e: errs.append(f'API {e}'); await route.fulfill(status=500, headers=cors, body='x')
-        await s.ctx.route('https://taller.conexionesmd.app/**', app)
+        await s.ctx.route('https://mitaller.conexionesmd.app/**', app)
         await s.ctx.route('https://*.supabase.co/**', api)
         await s.ctx.add_init_script("window.Android={share:()=>true,get:(u,id)=>setTimeout(()=>netReply(id,'{}'),10)}")
         s.pg = await s.ctx.new_page(); s.pg.on('pageerror', lambda e: errs.append(f'{s.name}: {e}')); s.pg.set_default_timeout(8000)

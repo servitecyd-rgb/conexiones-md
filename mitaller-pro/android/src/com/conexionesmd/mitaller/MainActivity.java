@@ -1,4 +1,4 @@
-package com.conexionesmd.taller;
+package com.conexionesmd.mitaller;
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -27,7 +27,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     // No cambiar nunca: los datos guardados quedan ligados a esta dirección interna.
-    private static final String HOST = "taller.conexionesmd.app";
+    private static final String HOST = "mitaller.conexionesmd.app";
     private static final int PICK = 1;
     private WebView web;
     private ValueCallback<Uri[]> chooser;

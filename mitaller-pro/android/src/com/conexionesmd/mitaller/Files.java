@@ -1,4 +1,4 @@
-package com.conexionesmd.taller;
+package com.conexionesmd.mitaller;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -19,7 +19,7 @@ public class Files extends ContentProvider {
         return d;
     }
     static Uri uri(String name) {
-        return new Uri.Builder().scheme("content").authority("com.conexionesmd.taller.files").appendPath(name).build();
+        return new Uri.Builder().scheme("content").authority("com.conexionesmd.mitaller.files").appendPath(name).build();
     }
     private File file(Uri u) throws FileNotFoundException {
         String n = u.getLastPathSegment();

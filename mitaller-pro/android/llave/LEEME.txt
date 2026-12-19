@@ -1,3 +1,14 @@
-Aquí va la llave de firma del PRODUCTO (taller.keystore + clave.txt). NO se sube a ningún repositorio.
-Se crea una NUEVA (no la del taller de Conexiones MD): keytool -genkeypair -keystore taller.keystore -alias mitaller -keyalg RSA -keysize 2048 -validity 10000
-Guárdala en dos lugares seguros: si se pierde, no se pueden actualizar las apps ya instaladas.
+Llave de firma del PRODUCTO Mi Taller (no es la del taller de Conexiones MD).
+Archivos (NUNCA se suben a git; .gitignore ya los excluye):
+  mitaller.keystore   la llave (PKCS12, alias "mitaller", RSA 4096, vence en 2054)
+  clave.txt           su contraseña, una sola línea sin salto
+
+Huella pública del certificado (sirve para comprobar que un APK es tuyo; no es secreta):
+  SHA-256 56:FF:8D:7A:51:6B:AE:1E:DF:D3:0A:55:CE:5D:C7:EC:EF:C7:27:F2:D9:A3:98:BA:92:34:CC:C6:A8:0B:37:98
+
+GUÁRDALA EN DOS LUGARES SEGUROS (por ejemplo Google Drive privado y una memoria USB).
+Si se pierde, los teléfonos que ya tienen Mi Taller no podrán recibir actualizaciones:
+habría que desinstalar (perdiendo lo anotado que no esté en la nube) e instalar de nuevo.
+
+Para compilar: copia los dos archivos aquí (android/llave/) y corre  sh android/build.sh
+Comprobar un APK:  apksigner verify --print-certs mitaller.apk   (debe salir la huella de arriba)
