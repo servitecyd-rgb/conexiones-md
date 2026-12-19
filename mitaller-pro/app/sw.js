@@ -1,5 +1,5 @@
 /* Funciona sin internet. Sirve la copia guardada y la renueva para la próxima vez. */
-const CACHE = 'taller-v5';
+const CACHE = 'taller-v6';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/sync.js', 'js/licencia.js', 'js/calc.js', 'js/db.js', 'js/plantillas.js', 'js/core.js', 'js/equipos.js', 'js/gestion.js', 'js/app.js',
   'manifest.webmanifest', 'fonts/titulos.woff2', 'fonts/texto.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

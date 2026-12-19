@@ -1,10 +1,11 @@
 # El administrador ve el resumen de cada técnico; los técnicos no
 import asyncio, mimetypes, pathlib
 from playwright.async_api import async_playwright
+import sys as _s; _s.path.insert(0,str(pathlib.Path(__file__).resolve().parent)); from fakeserver import fake_cloud
 A=pathlib.Path(str(pathlib.Path(__file__).resolve().parent.parent/'app')); URL='https://mitaller.conexionesmd.app/index.html'
 async def welcome_pass(pg, kind='celulares', money='usd_bs'):
     await pg.wait_for_selector('#lock .kinds'); await pg.click(f'.kind input[value={kind}] + span'); await pg.click('#lock button.primary')
-    await pg.fill('#lock [name=name]','Taller Prueba'); await pg.select_option('#lock [name=money]',money); await pg.click('#lock button.primary')
+    await pg.fill('#lock [name=name]','Taller Prueba'); await pg.fill('#lock [name=phone]','300 555 0101'); await pg.select_option('#lock [name=money]',money); await pg.click('#lock button.primary')
     await pg.wait_for_selector('#lock [name=an]')
 
 async def main():
@@ -14,6 +15,7 @@ async def main():
             f=A/(route.request.url.split('conexionesmd.app/')[1].split('#')[0] or 'index.html')
             await route.fulfill(body=f.read_bytes(),content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
         await ctx.route('https://mitaller.conexionesmd.app/**',app)
+        await fake_cloud(ctx)
         await ctx.add_init_script("window.Android={share:()=>true,get:(u,id)=>setTimeout(()=>netReply(id,JSON.stringify({promedio:939.32,fechaActualizacion:'2026-12-11'})),10)}")
         pg=await ctx.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.set_default_timeout(8000)
         await pg.goto(URL)

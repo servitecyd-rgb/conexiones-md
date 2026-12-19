@@ -1,6 +1,6 @@
 # Imita la API REST de Supabase (/rest/v1/rpc/...) contra la base local
 import json, psycopg
-ARGS={'tm_connect':['p_code'],'tm_setup':['p_code','p_members','p_shop','p_started'],'tm_license':['p_shop','p_started'],'tm_activate':['p_shop','p_code'],'tm_login':['p_code','p_member','p_pin'],
+ARGS={'tm_connect':['p_code'],'tm_setup':['p_code','p_members','p_shop'],'tm_register':['p_shop','p_phone','p_name'],'tm_license':['p_shop'],'tm_activate':['p_shop','p_code'],'tm_login':['p_code','p_member','p_pin'],
       'tm_sync':['p_token','p_changes','p_since'],'tm_photo':['p_token','p_id'],'tm_save_member':['p_token','p_member']}
 DSN='host=127.0.0.1 dbname=taller user=postgres password=local'
 def call(fn,body):

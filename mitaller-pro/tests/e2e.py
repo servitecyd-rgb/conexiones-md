@@ -1,6 +1,7 @@
 import pathlib
 import asyncio, functools, threading, http.server, json, sys
 from playwright.async_api import async_playwright
+import sys as _s; _s.path.insert(0,str(pathlib.Path(__file__).resolve().parent)); from fakeserver import fake_cloud
 APP=str(pathlib.Path(__file__).resolve().parent.parent/'app'); OUT='/tmp/shots'
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -10,13 +11,14 @@ import os; os.makedirs(OUT,exist_ok=True)
 
 async def welcome_pass(pg, kind='celulares', money='usd_bs'):
     await pg.wait_for_selector('#lock .kinds'); await pg.click(f'.kind input[value={kind}] + span'); await pg.click('#lock button.primary')
-    await pg.fill('#lock [name=name]','Taller Prueba'); await pg.select_option('#lock [name=money]',money); await pg.click('#lock button.primary')
+    await pg.fill('#lock [name=name]','Taller Prueba'); await pg.fill('#lock [name=phone]','300 555 0101'); await pg.select_option('#lock [name=money]',money); await pg.click('#lock button.primary')
     await pg.wait_for_selector('#lock [name=an]')
 
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch()
         ctx=await b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,locale='es-VE',accept_downloads=True)
+        await fake_cloud(ctx)
         async def api(route):
             v=939.3233 if 'dolares' in route.request.url else 1014.037
             await route.fulfill(status=200,headers={'Access-Control-Allow-Origin':'*'},content_type='application/json',body=json.dumps({'promedio':v,'fechaActualizacion':'2026-12-11T00:00:00-04:00'}))

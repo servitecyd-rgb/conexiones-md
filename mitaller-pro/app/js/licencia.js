@@ -1,22 +1,24 @@
-/* Prueba gratis de 15 días y activación.
-   La prueba arranca al crear el taller. Al vencer se puede ver y exportar, pero no crear ni editar.
+/* Prueba gratis de 15 días y licencia (mensual o anual).
+   Al crear el taller se registra en el servidor con su WhatsApp (por eso pide internet esa vez); un mismo número
+   no abre otra prueba. Al vencer se puede ver y exportar, pero no crear ni editar.
    El servidor manda: cuando hay internet su hora y su estado reemplazan a los del teléfono.
    Sin internet, el teléfono usa la hora más alta que ha visto, así atrasar el reloj no sirve. */
 'use strict';
-const SALES_WA = '573242740776'; // WhatsApp de Mi Taller para comprar el código
-let lic = null;                   // { id:'lic', shop, ends, active, seen, checked }
+const SALES_WA = '573242740776'; // WhatsApp de Mi Taller para comprar códigos
+const PLANS = [{ days: 30, name: 'Mensual', price: '10 US$ al mes' }, { days: 365, name: 'Anual', price: '70 US$ al año', note: 'ahorras 50 US$' }];
+let lic = null; // { id:'lic', shop, ends, paid, trial, tries, seen, checked }
 
 const saveLic = () => DB.putRaw('kv', lic);
 const licState = () => Calc.license(lic, Date.now());
 const blocked = () => licState().state === 'vencida';
-const trialStart = () => lic ? lic.ends - Calc.TRIAL_DAYS * 864e5 : Date.now();
+const registered = () => !!(lic && lic.ends);
 
-async function startTrial() {
-  if (lic) return;
-  const t = Date.now();
-  lic = { id: 'lic', shop: uid(), ends: t + Calc.TRIAL_DAYS * 864e5, active: false, seen: t, checked: 0 };
-  await saveLic();
-  checkLicense();
+/* Crear el taller: se registra en el servidor. Lanza error si no hay internet. */
+async function registerShop(phone, name) {
+  if (!lic) { lic = { id: 'lic', shop: uid() }; await saveLic(); } // el mismo número de taller si hay que reintentar
+  const r = await rpc('tm_register', { p_shop: lic.shop, p_phone: phone, p_name: name });
+  if (r.ok) await applyLicense(r.license);
+  return r;
 }
 // La hora solo avanza
 async function touchLic() {
@@ -25,66 +27,79 @@ async function touchLic() {
 /* Lo que dice el servidor. Devuelve true si cambió el estado (para volver a pintar). */
 async function applyLicense(l) {
   if (!l) return false;
-  const before = licState().state;
-  lic = { ...(lic || { id: 'lic' }), shop: l.shop, ends: l.ends, active: !!l.activated, seen: l.now, checked: Date.now() };
+  const before = JSON.stringify(licState());
+  lic = { ...(lic || { id: 'lic' }), shop: l.shop, ends: l.ends, paid: !!l.paid, trial: l.trial !== false, tries: l.tries, seen: l.now, checked: Date.now() };
   await saveLic();
-  return before !== licState().state;
+  return before !== JSON.stringify(licState());
 }
 /* Sin nube se pregunta directo; con nube la respuesta llega en cada sincronización */
 async function checkLicense() {
-  if (!lic || connected()) return;
+  if (connected() || !S.cfg.setupDone) return;
   try {
-    const r = await rpc('tm_license', { p_shop: lic.shop, p_started: trialStart() });
-    if (r.ok && await applyLicense(r.license) && me) render();
+    const r = registered() ? await rpc('tm_license', { p_shop: lic.shop })
+      : await registerShop(Calc.waPhone(S.cfg.phone), S.cfg.name); // taller creado antes de que existiera el registro
+    if (r.ok && await applyLicense(r.license) && me && !$('#sheet').open) render();
   } catch (e) { /* sin internet: se usa lo guardado */ }
 }
 
-const buyLink = () => `https://wa.me/${SALES_WA}?text=${encodeURIComponent(`Hola, quiero activar Mi Taller para ${S.cfg.name}. Número del taller: ${lic ? lic.shop : ''}`)}`;
+const buyLink = plan => `https://wa.me/${SALES_WA}?text=${encodeURIComponent(`Hola, quiero ${lic && lic.paid ? 'renovar' : 'activar'} Mi Taller, plan ${plan.name.toLowerCase()} (${plan.price}). Taller: ${S.cfg.name}. Número del taller: ${lic ? lic.shop : ''}`)}`;
+const helpLink = () => `https://wa.me/${SALES_WA}?text=${encodeURIComponent(`Hola, se bloquearon los códigos de Mi Taller. Número del taller: ${lic ? lic.shop : ''}`)}`;
 const daysText = d => d === 1 ? 'Hoy es el último día' : `Te quedan ${d} días`;
+const endedText = () => !lic || lic.paid ? 'Tu licencia venció.' : lic.trial === false ? 'Este WhatsApp ya usó su prueba gratis.' : 'Terminó la prueba gratis.';
+const RENEW_DAYS = 5; // avisar antes de que venza lo pagado
 
 function licenseSheet() {
-  const st = licState();
-  if (st.state === 'activa') return sheet('Licencia', h`<p>Tu app está activada. Gracias por usar Mi Taller.</p>`, null, '');
+  const st = licState(), locked = lic && lic.tries === 0;
   const intro = st.state === 'vencida'
-    ? h`<p><b>Terminó la prueba gratis.</b> Tus datos siguen guardados: puedes verlos, compartir recibos y guardar respaldos. Para volver a anotar, activa la app.</p>`
-    : h`<p>${daysText(st.days)} de prueba gratis. Cuando quieras, activa la app con tu código.</p>`;
-  if (!isAdmin()) return sheet('Activar la app', h`${intro}<p class="hint">Pídele al administrador del taller que la active.</p>`, null, '');
-  sheet('Activar la app', h`${intro}
-    ${field('Código de activación', 'code', '', 'autocomplete="off" autocapitalize="characters" placeholder="MT-XXXX-XXXX-XXXX"')}
-    <p class="hint">Necesitas internet. Cada código sirve para un solo taller.</p>
-    <a class="btn wide" href="${buyLink()}" target="_blank" rel="noopener">${icon('chat')} Comprar un código por WhatsApp</a>`,
+    ? h`<p><b>${endedText()}</b> Tus datos siguen guardados: puedes verlos, compartir recibos y guardar respaldos. Para volver a anotar, activa la app.</p>`
+    : st.state === 'activa' ? h`<p><b>Activa hasta el ${dt(lic.ends)}</b> (${st.days === 1 ? 'queda 1 día' : `quedan ${st.days} días`}). Si renuevas antes, los días nuevos se suman al final.</p>`
+    : h`<p>${daysText(st.days)} de prueba gratis. Si activas ahora no pierdes esos días: se suman.</p>`;
+  const plans = h`<div class="plans">${PLANS.map(p => h`<a class="plan" href="${buyLink(p)}" target="_blank" rel="noopener"><b>${p.name}</b><span>${p.price}</span>${p.note ? h`<small>${p.note}</small>` : ''}<em>${icon('chat')} Comprar</em></a>`)}</div>
+    <p class="hint">Toca un plan para pedir tu código por WhatsApp. Cada código sirve para un solo taller.</p>`;
+  const title = st.state === 'activa' ? 'Tu licencia' : 'Activar la app';
+  if (!isAdmin()) return sheet(title, h`${intro}<p class="hint">Pídele al administrador del taller que ${st.state === 'activa' ? 'la renueve' : 'la active'}.</p>`, null, '');
+  if (locked) return sheet(title, h`${intro}<p class="alert vencida">Se bloquearon los códigos de este taller por 5 intentos fallidos.</p>
+    <a class="btn primary wide" href="${helpLink()}" target="_blank" rel="noopener">${icon('chat')} Escríbenos para desbloquearlo</a>`, null, '');
+  sheet(title, h`${intro}${plans}
+    ${field(st.state === 'activa' ? 'Código para renovar' : 'Código de activación', 'code', '', 'autocomplete="off" autocapitalize="characters" placeholder="MT-XXXX-XXXX-XXXX"')}
+    <p class="hint">Necesitas internet.${lic && lic.tries < 5 ? ` Te quedan ${lic.tries} intentos.` : ''}</p>`,
     async (d, f) => {
       if (!Calc.validCode(d.code)) return fail(f, 'Revisa el código: son 12 letras y números, como MT-ABCD-2345-WXYZ.');
       let r;
       try {
-        if (!connected()) await rpc('tm_license', { p_shop: lic.shop, p_started: trialStart() }); // por si nunca tuvo internet
+        if (!registered()) { const g = await registerShop(Calc.waPhone(S.cfg.phone), S.cfg.name); if (!g.ok) return fail(f, 'No se pudo registrar el taller. Revisa su WhatsApp en Ajustes.'); }
         r = await rpc('tm_activate', { p_shop: lic.shop, p_code: d.code });
       } catch (e) { return fail(f, 'No hay conexión. Conéctate a internet e intenta de nuevo.'); }
-      if (!r.ok) return fail(f, { codigo: 'Ese código no existe. Revisa que esté bien escrito.', usado: 'Ese código ya se usó en otro taller.' }[r.error] || 'No se pudo activar.');
-      await applyLicense(r.license);
-      await record('Activó la app');
-      render(); toast('¡Listo, la app está activada!');
+      if (r.license) await applyLicense(r.license);
+      if (!r.ok) {
+        if (r.error === 'bloqueado') { render(); setTimeout(licenseSheet, 0); return false; }
+        const left = lic.tries === 1 ? 'Te queda 1 intento.' : `Te quedan ${lic.tries} intentos.`;
+        return fail(f, { codigo: 'Ese código no existe. Revisa que esté bien escrito. ' + left, usado: 'Ese código ya lo usó otro taller. ' + left, repetido: 'Ese código ya está aplicado en tu taller.' }[r.error] || 'No se pudo activar.');
+      }
+      await record(`${st.state === 'activa' ? 'Renovó' : 'Activó'} la app: ${r.days === 365 ? 'un año' : 'un mes'}`);
+      render(); toast(`¡Listo! Activa hasta el ${dt(lic.ends)}`);
       if (connected()) setTimeout(syncNow, 50); // sube lo que estaba esperando
-    }, 'Activar');
+    }, st.state === 'activa' ? 'Renovar' : 'Activar');
 }
 
-/* Aviso arriba de la pantalla: en Inicio siempre; en las demás, los últimos 3 días o si ya venció */
+/* Aviso arriba: la prueba en Inicio (y en todo lado los últimos 3 días); lo pagado, los últimos 5 días; vencida, siempre */
 function licBanner(route) {
-  if (!lic) return '';
+  if (!registered()) return '';
   const st = licState();
-  if (st.state === 'activa') return '';
-  if (st.state === 'vencida') return h`<button class="alert vencida" data-act="license"><b>Terminó la prueba gratis.</b> Puedes ver y exportar tus datos. Para seguir anotando, <u>activa la app</u>.</button>`;
+  if (st.state === 'vencida') return h`<button class="alert vencida" data-act="license"><b>${endedText()}</b> Puedes ver y exportar tus datos. Para seguir anotando, <u>activa la app</u>.</button>`;
+  if (st.state === 'activa') return st.days <= RENEW_DAYS ? h`<button class="alert trial soon" data-act="license">Tu licencia vence en ${st.days === 1 ? '1 día' : st.days + ' días'}. <u>Renovar</u></button>` : '';
   if (route !== 'inicio' && st.days > 3) return '';
   return h`<button class="alert trial ${st.days <= 3 ? 'soon' : ''}" data-act="license">${daysText(st.days)} de prueba gratis. <u>Activar</u></button>`;
 }
 function licSettings() {
   const st = licState();
-  const text = st.state === 'activa' ? 'Activada' : st.state === 'vencida' ? 'La prueba gratis terminó' : daysText(st.days) + ' de prueba gratis';
-  return h`<h3>Licencia</h3><button class="box" data-act="license">${text}<small>${st.state === 'activa' ? 'Gracias por usar Mi Taller' : 'Toca para activar con tu código'}${lic ? '. Número del taller: ' + lic.shop : ''}</small></button>`;
+  const text = st.state === 'activa' ? `Activa hasta el ${dt(lic.ends)}` : st.state === 'vencida' ? endedText() : daysText(st.days) + ' de prueba gratis';
+  const sub = st.state === 'activa' ? `Plan pagado. Quedan ${st.days} días` : 'Mensual 10 US$, anual 70 US$. Toca para activar';
+  return h`<h3>Licencia</h3><button class="box" data-act="license">${text}<small>${sub}${lic ? '. Número del taller: ' + lic.shop : ''}</small></button>`;
 }
-const blockedView = what => h`<div class="empty"><p>La prueba gratis terminó, así que no se puede ${what}. Todo lo anotado sigue aquí para verlo y exportarlo.</p><button class="btn primary" data-act="license">Activar la app</button></div>`;
+const blockedView = what => h`<div class="empty"><p>${endedText()} No se puede ${what}, pero todo lo anotado sigue aquí para verlo y exportarlo.</p><button class="btn primary" data-act="license">Activar la app</button></div>`;
 
-/* Lo que se puede hacer con la prueba vencida: ver, compartir y exportar */
+/* Lo que se puede hacer con la licencia vencida: ver, compartir y exportar */
 const READ_ONLY_OK = new Set(['receipt', 'wa', 'backup', 'csv', 'logout', 'theme', 'install', 'syncnow', 'connect', 'pin', 'license', 'rate', 'payhint']);
 function guard(act) {
   if (!blocked() || READ_ONLY_OK.has(act)) return true;

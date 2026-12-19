@@ -147,7 +147,7 @@ async function loginMember(code, id, pinHash) {
 }
 async function uploadShop(code) {
   const locals = [...S.users];
-  const r = await rpc('tm_setup', { p_code: code, p_shop: lic && lic.shop, p_started: lic && trialStart(), p_members: locals.map(u => ({ id: u.id, name: u.name, role: u.role, weights: u.weights, sales: u.sales, active: u.active, pin: u.pin })) });
+  const r = await rpc('tm_setup', { p_code: code, p_shop: lic && lic.shop, p_members: locals.map(u => ({ id: u.id, name: u.name, role: u.role, weights: u.weights, sales: u.sales, active: u.active, pin: u.pin })) });
   if (!r.ok) throw new Error('No se pudo crear el taller en la nube (' + r.error + ')');
   cloud = { id: 'sync', code, cursors: {}, creds: {}, at: 0 };
   await saveCloud();

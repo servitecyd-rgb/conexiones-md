@@ -59,15 +59,19 @@ test('pesos sin centavos y WhatsApp por país', () => {
 });
 
 test('prueba de 15 días: cuenta días y vence', () => {
-  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 15 * D, active: false, seen: t0 };
-  assert.deepEqual(C.license(lic, t0), { state: 'prueba', days: 15 });
-  assert.deepEqual(C.license(lic, t0 + 14 * D + 1), { state: 'prueba', days: 1 });
-  assert.deepEqual(C.license(lic, t0 + 15 * D), { state: 'vencida', days: 0 });
-  assert.equal(C.license({ ...lic, active: true }, t0 + 99 * D).state, 'activa');
+  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 15 * D, paid: false, seen: t0 };
+  assert.deepEqual(C.license(lic, t0), { state: 'prueba', days: 15, paid: false });
+  assert.deepEqual(C.license(lic, t0 + 14 * D + 1), { state: 'prueba', days: 1, paid: false });
+  assert.deepEqual(C.license(lic, t0 + 15 * D), { state: 'vencida', days: 0, paid: false });
   assert.equal(C.license(null, t0).state, 'prueba');
 });
+test('licencia pagada: activa con días y también vence', () => {
+  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 30 * D, paid: true, seen: t0 };
+  assert.deepEqual(C.license(lic, t0 + D), { state: 'activa', days: 29, paid: true });
+  assert.deepEqual(C.license(lic, t0 + 31 * D), { state: 'vencida', days: 0, paid: true });
+});
 test('atrasar el reloj no alarga la prueba', () => {
-  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 15 * D, active: false, seen: t0 + 16 * D };
+  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: t0 + 15 * D, paid: false, seen: t0 + 16 * D };
   assert.equal(C.license(lic, t0 + 2 * D).state, 'vencida');
   assert.equal(C.license({ ...lic, seen: t0 + 10 * D }, t0).days, 5);
 });

@@ -23,7 +23,7 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.2. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+    <p class="hint">Versión 2.3. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
   if (!isAdmin()) return h`${licSettings()}${common}`;
   return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}
@@ -403,16 +403,29 @@ function bizStep() {
   const c = S.cfg;
   gate(h`<h2>Tu taller</h2><p class="hint">Estos datos salen en los recibos y mensajes.</p>
     ${field('Nombre del taller', 'name', c.name === 'Mi taller' ? '' : c.name, 'placeholder="Taller El Rápido" autocomplete="off"')}
-    ${field('WhatsApp', 'phone', c.phone, 'type="tel" placeholder="300 000 0000"')}
+    ${field('WhatsApp del taller', 'phone', c.phone, 'type="tel" placeholder="300 000 0000"')}
     ${field('Ciudad o dirección (opcional)', 'address', c.address, 'autocomplete="off"')}
     ${select('¿En qué moneda cobras?', 'money', Object.entries(MONEY).map(([k, m]) => [k, m.label]), c.money)}
     <h3>Color de tu app</h3>
     <div class="swatches">${Object.entries(BRAND_COLORS).map(([k, [dark]]) => h`<label><input type="radio" name="color" value="${k}" ${k === c.color ? raw('checked') : ''}><span style="background:${dark}" title="${cap(k)}"></span></label>`)}</div>
-    <button class="btn primary wide">Continuar</button><button type="button" class="link" data-back>Atrás</button>`,
+    <p class="hint">Para crear el taller necesitas internet, solo esta vez. Empiezas con 15 días de prueba gratis.</p>
+    <button class="btn primary wide">Crear mi taller</button><button type="button" class="link" data-back>Atrás</button>`,
     async (d, f) => {
-      if (!d.name.trim()) return void ($('.err', f).textContent = 'Escribe el nombre de tu taller.');
-      Object.assign(c, { name: d.name.trim(), phone: d.phone.trim(), address: d.address.trim(), money: d.money, color: d.color || 'naranja', setupDone: true });
-      applyShop(); await saveCfg(); await startTrial(); setup(); // aquí se crea el taller: arranca la prueba
+      const err = m => { $('.err', f).textContent = m; };
+      if (!d.name.trim()) return err('Escribe el nombre de tu taller.');
+      Object.assign(c, { name: d.name.trim(), phone: d.phone.trim(), address: d.address.trim(), money: d.money, color: d.color || 'naranja' });
+      applyShop();
+      const phone = Calc.waPhone(c.phone);
+      if (phone.length < 10 || phone.length > 15) return err('Escribe el WhatsApp del taller con todos sus números.');
+      // Aquí se crea el taller: se registra en el servidor y arranca la prueba (un WhatsApp, una prueba)
+      const btn = $('button.primary', f), label = btn.textContent;
+      btn.textContent = 'Creando tu taller…'; btn.disabled = true;
+      let r;
+      try { r = await registerShop(phone, c.name); } catch (e) { r = null; }
+      btn.textContent = label; btn.disabled = false;
+      if (!r) return err('No hay internet. Para crear el taller necesitas conexión solo esta vez; después funciona sin internet.');
+      if (!r.ok) return err(r.error === 'telefono' ? 'Revisa el número de WhatsApp.' : 'No se pudo crear el taller. Intenta de nuevo.');
+      c.setupDone = true; await saveCfg(); setup();
     }).querySelector('[data-back]').onclick = welcome;
   $('#lock').querySelectorAll('[name=color]').forEach(r => r.onchange = () => { c.color = r.value; applyBrand(); }); // vista previa del color
 }
@@ -449,7 +462,6 @@ async function adopt() {
   await loadState();
   document.documentElement.dataset.theme = S.cfg.theme; applyShop();
   window.addEventListener('hashchange', () => { if ($('#sheet').open) $('#sheet').close(); render(); });
-  if (!lic && S.cfg.setupDone) await startTrial(); // instalaciones de antes de la prueba: arranca hoy
   await touchLic();
   signIn();
   const refresh = async () => { if (await fetchRates(false) && me && !$('#sheet').open && !$('#intake')) render(); };

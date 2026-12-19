@@ -128,14 +128,14 @@
     return out;
   }
 
-  /* Prueba gratis. lic = { ends, active, seen }: "seen" es la hora más alta que ha visto el teléfono
-     (o la del servidor), así atrasar el reloj no alarga la prueba. */
+  /* Prueba gratis y licencia pagada. lic = { ends, paid, seen }: "ends" lo da el servidor (fin de la prueba o de lo pagado);
+     "seen" es la hora más alta que ha visto el teléfono (o la del servidor), así atrasar el reloj no alarga nada. */
   const TRIAL_DAYS = 15, DAY = 864e5;
   function license(l, now) {
-    if (!l) return { state: 'prueba', days: TRIAL_DAYS };
-    if (l.active) return { state: 'activa', days: 0 };
-    const left = l.ends - Math.max(now, l.seen || 0);
-    return left > 0 ? { state: 'prueba', days: Math.ceil(left / DAY) } : { state: 'vencida', days: 0 };
+    if (!l || !l.ends) return { state: 'prueba', days: TRIAL_DAYS, paid: false };
+    const left = l.ends - Math.max(now, l.seen || 0), paid = !!l.paid;
+    if (left <= 0) return { state: 'vencida', days: 0, paid };
+    return { state: paid ? 'activa' : 'prueba', days: Math.ceil(left / DAY), paid };
   }
   // "mt-abcd 2345-wxyz" -> "ABCD2345WXYZ". Sin 0, O, 1 ni I para que no se confundan.
   function normCode(s) {

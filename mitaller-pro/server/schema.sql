@@ -6,11 +6,16 @@ revoke all on schema app from public;
 
 create table app.team (id int primary key default 1 check (id = 1), code_hash text not null, shop_id text);
 -- Prueba gratis de 15 días y activación. La fecha que vale es la del servidor, no la del teléfono.
-create table app.licenses (shop_id text primary key, trial_started_at timestamptz not null default now(), activated_at timestamptz,
-  code_hash text, created_at timestamptz not null default now());
+create table app.licenses (shop_id text primary key, phone text not null, name text not null default '',
+  trial boolean not null default true,              -- false: ese WhatsApp ya había usado su prueba, este taller nace sin prueba
+  trial_started_at timestamptz not null default now(),
+  paid_until timestamptz,                           -- hasta cuándo está pagado (cada código suma 30 o 365 días)
+  code_fails int not null default 0,                -- intentos de código fallidos seguidos; a los 5 se bloquea
+  created_at timestamptz not null default now());
+create index licenses_phone on app.licenses (phone);
 -- Códigos de activación que genera el dueño del producto. Se guardan cifrados; cada uno sirve para un solo taller.
-create table app.activation_codes (code_hash text primary key, note text not null default '', created_at timestamptz not null default now(),
-  used_at timestamptz, used_by text);
+create table app.activation_codes (code_hash text primary key, days int not null check (days in (30, 365)), note text not null default '',
+  created_at timestamptz not null default now(), used_at timestamptz, used_by text);
 create table app.members (
   id text primary key, name text not null, role text not null check (role in ('admin','tecnico')),
   weights jsonb not null default '[1,1,1]', sales boolean not null default false, active boolean not null default true,
@@ -58,6 +63,7 @@ create function app.who(p_token text) returns app.members language sql stable se
 $$;
 
 /* ---- Prueba y activación ---- */
+-- Los 15 días están aquí y en Calc.TRIAL_DAYS (calc.js). El intento número 5 fallido bloquea los códigos.
 create function app.norm_code(p text) returns text language plpgsql immutable set search_path = '' as $$
 declare v text := upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g'));
 begin
@@ -67,56 +73,84 @@ end $$;
 create function app.code_digest(p text) returns text language sql immutable set search_path = '' as $$
   select encode(sha256(convert_to(app.norm_code(p), 'UTF8')), 'hex');
 $$;
-/* Solo el dueño del producto la usa (editor SQL de Supabase o server/nuevo_codigo.sh). Devuelve el código una sola vez. */
-create function app.new_activation_code(p_note text default '') returns text language plpgsql volatile set search_path = '' as $$
+/* Solo el dueño del producto: código mensual (30) o anual (365). Devuelve el código una sola vez. */
+create function app.new_activation_code(p_days int, p_note text default '') returns text language plpgsql volatile set search_path = '' as $$
 declare a text := '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; b bytea := extensions.gen_random_bytes(12); s text := '';
 begin
+  if p_days not in (30, 365) then raise exception 'Los códigos son de 30 o 365 días'; end if;
   for i in 0..11 loop s := s || substr(a, (get_byte(b, i) % 32) + 1, 1); end loop;
-  insert into app.activation_codes (code_hash, note) values (app.code_digest(s), coalesce(p_note, ''));
+  insert into app.activation_codes (code_hash, days, note) values (app.code_digest(s), p_days, coalesce(p_note, ''));
   return 'MT-' || substr(s, 1, 4) || '-' || substr(s, 5, 4) || '-' || substr(s, 9, 4);
 end $$;
+-- Si un taller se bloqueó por intentos fallidos y el dueño comprueba que es legítimo
+create function app.unblock_codes(p_shop text) returns void language sql volatile set search_path = '' as $$
+  update app.licenses set code_fails = 0 where shop_id = p_shop;
+$$;
 create function app.ms(t timestamptz) returns bigint language sql immutable set search_path = '' as $$
   select floor(extract(epoch from t) * 1000)::bigint;
 $$;
+create function app.trial_end(l app.licenses) returns timestamptz language sql stable set search_path = '' as $$
+  select l.trial_started_at + case when l.trial then interval '15 days' else interval '0' end;
+$$;
+create function app.license_end(l app.licenses) returns timestamptz language sql stable set search_path = '' as $$
+  select greatest(app.trial_end(l), coalesce(l.paid_until, '-infinity'));
+$$;
+/* Todo con la hora del servidor. El teléfono nunca manda su hora. */
 create function app.license_json(p_shop text) returns jsonb language sql stable set search_path = '' as $$
-  select case when l.shop_id is null then null else jsonb_build_object('shop', l.shop_id, 'activated', l.activated_at is not null,
-    'ends', app.ms(l.trial_started_at + interval '15 days'), 'now', app.ms(now()),
-    'status', case when l.activated_at is not null then 'activa' when now() < l.trial_started_at + interval '15 days' then 'prueba' else 'vencida' end) end
+  select case when l.shop_id is null then null else jsonb_build_object('shop', l.shop_id, 'trial', l.trial,
+    'paid', l.paid_until is not null, 'ends', app.ms(app.license_end(l)), 'now', app.ms(now()), 'tries', greatest(0, 5 - l.code_fails),
+    'status', case when now() >= app.license_end(l) then 'vencida' when l.paid_until > now() then 'activa' else 'prueba' end) end
   from (select 1) d left join app.licenses l on l.shop_id = p_shop;
 $$;
--- Se puede anotar si está activada, si sigue en prueba o si el taller es anterior a la prueba (sin shop_id)
+-- Se puede anotar mientras no venza. Un taller anterior a la prueba (sin shop_id) no se limita.
 create function app.license_open(p_shop text) returns boolean language sql stable set search_path = '' as $$
-  select coalesce((select l.activated_at is not null or now() < l.trial_started_at + interval '15 days' from app.licenses l where l.shop_id = p_shop), true);
+  select coalesce((select now() < app.license_end(l) from app.licenses l where l.shop_id = p_shop), true);
 $$;
-create function app.register_shop(p_shop text, p_started bigint) returns boolean language plpgsql volatile set search_path = '' as $$
-begin
-  if coalesce(p_shop, '') !~ '^[a-z0-9]{6,40}$' then return false; end if;
-  -- El teléfono dice cuándo creó el taller, pero nunca puede ser después de ahora (no se alarga la prueba)
-  insert into app.licenses (shop_id, trial_started_at)
-  values (p_shop, least(now(), coalesce(to_timestamp(p_started / 1000.0), now()))) on conflict (shop_id) do nothing;
-  return true;
-end $$;
+create function app.norm_phone(p text) returns text language sql immutable set search_path = '' as $$
+  select regexp_replace(coalesce(p, ''), '\D', '', 'g');
+$$;
 
-/* Registra el taller (la primera vez) y dice cuántos días le quedan, con la hora del servidor */
-create function public.tm_license(p_shop text, p_started bigint default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+/* Se llama al crear el taller (por eso pide internet una vez). Un WhatsApp solo tiene una prueba:
+   si ya la usó, el taller se crea igual pero sin prueba, listo para activar con un código. */
+create function public.tm_register(p_shop text, p_phone text, p_name text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_phone text := app.norm_phone(p_phone); v_repeat boolean;
 begin
-  if not app.register_shop(p_shop, p_started) then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  if coalesce(p_shop, '') !~ '^[a-z0-9]{6,40}$' then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  if length(v_phone) not between 10 and 15 then return jsonb_build_object('ok', false, 'error', 'telefono'); end if;
+  perform pg_advisory_xact_lock(7003); -- dos registros del mismo número a la vez no sacan dos pruebas
+  if not exists (select 1 from app.licenses where shop_id = p_shop) then
+    v_repeat := exists (select 1 from app.licenses where phone = v_phone);
+    insert into app.licenses (shop_id, phone, name, trial) values (p_shop, v_phone, left(coalesce(p_name, ''), 80), not v_repeat);
+  end if;
   return jsonb_build_object('ok', true, 'license', app.license_json(p_shop));
 end $$;
 
-/* Activa un taller con un código. Un código sirve para un solo taller. */
+/* Cuántos días le quedan, con la hora del servidor */
+create function public.tm_license(p_shop text) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from app.licenses where shop_id = p_shop) then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  return jsonb_build_object('ok', true, 'license', app.license_json(p_shop));
+end $$;
+
+/* Activa o renueva con un código. Suma sus días desde el final de lo que ya tenía (prueba o pago), nunca los pierde.
+   Un código sirve para un solo taller y una sola vez. 5 intentos fallidos seguidos bloquean el taller. */
 create function public.tm_activate(p_shop text, p_code text) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare l app.licenses; c app.activation_codes; v_hash text := app.code_digest(p_code);
+  bad jsonb; err text;
 begin
   select * into l from app.licenses where shop_id = p_shop for update;
   if l.shop_id is null then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
-  if l.activated_at is not null then return jsonb_build_object('ok', true, 'license', app.license_json(p_shop)); end if;
+  if l.code_fails >= 5 then return jsonb_build_object('ok', false, 'error', 'bloqueado', 'license', app.license_json(p_shop)); end if;
   select * into c from app.activation_codes where code_hash = v_hash for update;
-  if c.code_hash is null then return jsonb_build_object('ok', false, 'error', 'codigo'); end if;
-  if c.used_by is not null and c.used_by <> p_shop then return jsonb_build_object('ok', false, 'error', 'usado'); end if;
+  if c.used_by = p_shop then return jsonb_build_object('ok', false, 'error', 'repetido', 'license', app.license_json(p_shop)); end if;
+  err := case when c.code_hash is null then 'codigo' when c.used_by is not null then 'usado' end;
+  if err is not null then
+    update app.licenses set code_fails = code_fails + 1 where shop_id = p_shop;
+    return jsonb_build_object('ok', false, 'error', case when l.code_fails + 1 >= 5 then 'bloqueado' else err end, 'license', app.license_json(p_shop));
+  end if;
   update app.activation_codes set used_at = now(), used_by = p_shop where code_hash = v_hash;
-  update app.licenses set activated_at = now(), code_hash = v_hash where shop_id = p_shop;
-  return jsonb_build_object('ok', true, 'license', app.license_json(p_shop));
+  update app.licenses set paid_until = greatest(now(), app.license_end(l)) + make_interval(days => c.days), code_fails = 0 where shop_id = p_shop;
+  return jsonb_build_object('ok', true, 'days', c.days, 'license', app.license_json(p_shop));
 end $$;
 
 create function public.tm_connect(p_code text) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -126,7 +160,7 @@ begin
 end $$;
 
 -- Solo funciona una vez, cuando todavía no hay usuarios
-create function public.tm_setup(p_code text, p_members jsonb, p_shop text default null, p_started bigint default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+create function public.tm_setup(p_code text, p_members jsonb, p_shop text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m jsonb; i int := 0;
 begin
   if not app.code_ok(p_code) then return jsonb_build_object('ok', false, 'error', 'codigo'); end if;
@@ -140,7 +174,8 @@ begin
     values (m->>'id', m->>'name', m->>'role', coalesce(m->'weights','[1,1,1]'), coalesce((m->>'sales')::boolean,false),
       coalesce((m->>'active')::boolean,true), chr(64 + i), extensions.crypt(m->>'pin', extensions.gen_salt('bf')));
   end loop;
-  if app.register_shop(p_shop, p_started) then update app.team set shop_id = p_shop; end if; -- la prueba sigue la del teléfono que crea el taller
+  -- la licencia es la del taller que ya se registró al crearse en el teléfono del administrador
+  if exists (select 1 from app.licenses where shop_id = p_shop) then update app.team set shop_id = p_shop; end if;
   return jsonb_build_object('ok', true, 'members', app.members_json());
 end $$;
 
@@ -255,6 +290,6 @@ begin
 end $$;
 
 revoke execute on all functions in schema public from public;
-grant execute on function public.tm_connect(text), public.tm_setup(text, jsonb, text, bigint), public.tm_login(text, text, text),
-  public.tm_license(text, bigint), public.tm_activate(text, text),
+grant execute on function public.tm_connect(text), public.tm_setup(text, jsonb, text), public.tm_login(text, text, text),
+  public.tm_register(text, text, text), public.tm_license(text), public.tm_activate(text, text),
   public.tm_sync(text, jsonb, bigint), public.tm_photo(text, text), public.tm_save_member(text, jsonb) to anon;
