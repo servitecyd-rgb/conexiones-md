@@ -1,0 +1,3 @@
+Aquí va la llave de firma del PRODUCTO (taller.keystore + clave.txt). NO se sube a ningún repositorio.
+Se crea una NUEVA (no la del taller de Conexiones MD): keytool -genkeypair -keystore taller.keystore -alias mitaller -keyalg RSA -keysize 2048 -validity 10000
+Guárdala en dos lugares seguros: si se pierde, no se pueden actualizar las apps ya instaladas.

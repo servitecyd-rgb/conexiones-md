@@ -1,0 +1,59 @@
+const test = require('node:test'), assert = require('node:assert');
+const C = require('../app/js/calc.js');
+const order = (o) => Object.assign({ status: 'entregado', parts: [{ costCents: 1500, qty: 1 }], extras: [], priceCents: 4500, payments: [{ usdCents: 4500 }] }, o);
+
+test('montos con coma o punto', () => {
+  assert.equal(C.toCents('1.234,56'), 123456);
+  assert.equal(C.toCents('1,234.56'), 123456);
+  assert.equal(C.toCents('12,5'), 1250);
+  assert.equal(C.toCents('939.3233'), 93932);
+});
+test('45 cobrado, 15 invertido: 10 para cada parte y 15 se repone', () => {
+  const s = C.settle(order(), [1, 1, 1]);
+  assert.deepEqual(s.dist, { sueldo: 1000, gastos: 1000, capital: 1000 });
+  assert.equal(s.reposicion, 1500);
+});
+test('los centavos sobrantes no se pierden', () => {
+  for (let p = 0; p < 500; p++) { const d = C.split(p, [1, 1, 1]); assert.equal(d.sueldo + d.gastos + d.capital, p); }
+});
+test('abono antes de entregar queda retenido', () => {
+  const s = C.settle(order({ status: 'reparando', payments: [{ usdCents: 2000 }] }));
+  assert.equal(s.held, 2000); assert.equal(s.reposicion, 0); assert.equal(s.dist.sueldo, 0);
+});
+test('entregado con deuda: primero se recupera la inversión', () => {
+  const s = C.settle(order({ payments: [{ usdCents: 2100 }] }));
+  assert.equal(s.reposicion, 1500); assert.equal(s.balance, 2400);
+  assert.deepEqual(s.dist, { sueldo: 200, gastos: 200, capital: 200 });
+});
+test('garantía sin cobro: la pérdida sale de capital', () => {
+  const s = C.settle(order({ priceCents: 0, payments: [] }));
+  assert.equal(s.dist.capital, -1500); assert.equal(s.reposicion, 1500);
+});
+test('el total de fondos es el dinero cobrado menos lo gastado', () => {
+  const f = C.funds([order(), order({ status: 'recibido', payments: [{ usdCents: 500 }] })], [], [{ fund: 'gastos', amountCents: -300 }], [1, 1, 1]);
+  assert.equal(f.total, 4500 + 500 - 300);
+});
+test('inventario y costo promedio', () => {
+  const m = C.stockMap([{ id: 'a', entries: [{ qty: 5 }] }], [{ parts: [{ productId: 'a', qty: 2 }] }], [{ items: [{ productId: 'a', qty: 1 }] }]);
+  assert.equal(m.a, 2); assert.equal(C.avgCost(2, 1000, 2, 2000), 1500);
+});
+test('bolívares y teléfono', () => {
+  assert.equal(C.usdFromVes(C.vesFromUsd(1000, 939.3233), 939.3233), 1000);
+  assert.equal(C.waPhone('0412-0565259'), '584120565259');
+});
+test('dos teléfonos sobre la misma orden: se suman pagos y repuestos', () => {
+  const base = { status: 'recibido', priceCents: 0, payments: [], parts: [{ id: 'p1' }] };
+  const a = { status: 'recibido', priceCents: 2000, payments: [{ id: 'x' }], parts: [{ id: 'p1' }] };
+  const b = { status: 'listo', priceCents: 0, payments: [{ id: 'y' }], parts: [] };
+  const m = C.merge3(base, a, b);
+  assert.equal(m.priceCents, 2000); assert.equal(m.status, 'listo');
+  assert.deepEqual(m.payments.map(p => p.id).sort(), ['x', 'y']); assert.deepEqual(m.parts, []);
+  assert.ok(C.same({ a: 1, b: [2] }, { b: [2], a: 1 }));
+});
+test('pesos sin centavos y WhatsApp por país', () => {
+  C.setDec(0); assert.equal(C.toCents('80.000'), 8000000); assert.equal(C.toCents('1.250.000'), 125000000); assert.equal(C.toCents('45000'), 4500000);
+  C.setDec(2); assert.equal(C.toCents('35,50'), 3550);
+  C.setCountry('57', 10); assert.equal(C.waPhone('300 123 4567'), '573001234567'); assert.equal(C.waPhone('+57 300 123 4567'), '573001234567');
+  C.setCountry('51', 9); assert.equal(C.waPhone('987654321'), '51987654321');
+  C.setCountry('58', 10); assert.equal(C.waPhone('0412-0565259'), '584120565259');
+});

@@ -1,0 +1,6 @@
+android/llave/*.keystore
+android/llave/clave.txt
+android/out/
+server/codigo.txt
+node_modules/
+__pycache__/
