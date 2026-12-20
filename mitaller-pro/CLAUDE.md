@@ -43,7 +43,7 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 - Muestra todos los talleres con su estado (pagando, en prueba, regalo, de por vida, vencido), WhatsApp, si usa la nube e historial; regala tiempo, da/quita de por vida, desbloquea códigos y saca códigos de venta o regalo (se ven una sola vez, con botón de WhatsApp).
 - Dar acceso a un dueño: que entre una vez al panel con el enlace del correo (queda creado en Auth, el panel le dirá "no es dueño") y luego `insert into app.owners (user_id, note) select id, 'dueño' from auth.users where email = 'CORREO';`.
 - Muestra el correo de cada taller y da **contraseñas temporales** (`tm_admin_reset_pass`, se ven una vez, con botón de WhatsApp).
-- Falta publicarlo (junto con la PWA en Netlify). Mientras tanto se puede abrir el archivo directo en el navegador del computador.
+- **Publicado en https://mitaller-panel.netlify.app** (proyecto Netlify `mitaller-panel`, id `0e4e4f0e-0ec7-4655-9811-21c1181ee155`; se sube la carpeta `admin/` con su `netlify.toml`). Netlify tiene activado "Netlify team login" para visitantes: hay que haber entrado a Netlify en el mismo navegador. Esa dirección debe ser el Site URL de Supabase Auth.
 
 ## Arquitectura rápida
 - `app/js/calc.js` cálculos puros (dinero, reparto, teléfonos, merge3) · `db.js` IndexedDB · `core.js` estado, utilidades, íconos · `plantillas.js` monedas/plantillas/estados/marca · `equipos.js` recepción y órdenes · `gestion.js` clientes, inventario, dinero · `sync.js` nube · `app.js` rutas, pantallas, ajustes, bienvenida.
@@ -81,7 +81,7 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 **Fase 3 — crecer**
 3.1 Más tipos de taller (relojería, ebanistería, sastrería, mascotas…) y nombre editable en "otro".
 3.2 Métodos de pago por país editables.
-3.3 🟡 (falta publicarlo) Panel del dueño del producto: talleres activos, vencimientos, activaciones, regalos y de por vida (`admin/index.html`).
+3.3 🟡 (publicado; falta que el dueño entre por primera vez) Panel del dueño del producto: talleres activos, vencimientos, activaciones, regalos y de por vida (`admin/index.html`).
 3.4 Página de venta + flyers (los flyers los hace el dueño en el chat de Claude).
 
 ## Reglas
