@@ -24,7 +24,7 @@ sql("update app.licenses set trial_started_at = now() - interval '20 days' where
 sql("update app.licenses set trial_started_at = now() - interval '9 days' where shop_id in ('demo0002', 'demo0006')")
 call('tm_create_team', {'p_shop': 'demo0001', 'p_members': [{'id': 'jefe0001', 'name': 'Jefe', 'role': 'admin', 'pin': '1234'}, {'id': 'tecn0001', 'name': 'Ana', 'role': 'tecnico', 'pin': '4321'}]})
 
-calls, sent = [], []
+calls, sent, pw = [], [], {}
 def api(route):
     req = route.request; path = req.url.split('.supabase.co')[1]
     b = json.loads(req.post_data or '{}')
@@ -33,6 +33,12 @@ def api(route):
     if path.startswith('/auth/v1/verify'):
         if b.get('token') != CODE or b.get('type') != 'email': return route.fulfill(status=403, json={'error_code': 'otp_expired', 'msg': 'Token has expired or is invalid'})
         who = OWNER if b['email'] == EMAIL else STRANGER
+        return route.fulfill(json={'access_token': 't-' + who, 'refresh_token': 'r-' + who, 'expires_in': 3600})
+    if path.startswith('/auth/v1/user') and req.method == 'PUT':
+        who = req.headers.get('authorization', '').split('t-', 1)[1]; pw[who] = b['password']; return route.fulfill(json={'id': who})
+    if path.startswith('/auth/v1/token?grant_type=password'):
+        who = OWNER if b['email'] == EMAIL else STRANGER
+        if pw.get(who) != b['password']: return route.fulfill(status=400, json={'error_code': 'invalid_credentials', 'msg': 'Invalid login credentials'})
         return route.fulfill(json={'access_token': 't-' + who, 'refresh_token': 'r-' + who, 'expires_in': 3600})
     if path.startswith('/auth/v1/token'):
         who = b.get('refresh_token', '')[2:]; return route.fulfill(json={'access_token': 't-' + who, 'refresh_token': 'r-' + who, 'expires_in': 3600})
@@ -92,6 +98,15 @@ with sync_playwright() as p:
     # entrar con el enlace del correo (Supabase vuelve con la sesión después del #)
     pg.goto('about:blank'); pg.goto(f'https://panel.mitaller.test/#access_token=t-{OWNER}&refresh_token=r-{OWNER}&expires_in=3600&token_type=bearer&type=magiclink')
     pg.wait_for_selector('.card'); assert '#' not in pg.url
+    # crear contraseña y entrar con ella, sin correo
+    pg.click('#setPass'); pg.fill('#np', 'corta'); pg.fill('#np2', 'corta'); pg.click('#pSave'); pg.wait_for_selector('#pErr:has-text("Mínimo")')
+    pg.fill('#np', 'MiPanel2026!'); pg.fill('#np2', 'MiPanel2026!'); pg.screenshot(path=OUT / '7-poner-clave.png'); pg.click('#pSave'); pg.wait_for_selector('text=Contraseña guardada')
+    assert pw[OWNER] == 'MiPanel2026!'
+    pg.click('#logout'); n = len(sent)
+    pg.fill('#email', EMAIL); pg.fill('#pass', 'mala'); assert pg.inner_text('#loginBtn') == 'Entrar'
+    pg.click('#loginBtn'); pg.wait_for_selector('#loginErr:has-text("incorrectos")')
+    pg.fill('#pass', 'MiPanel2026!'); pg.screenshot(path=OUT / '8-entrar-con-clave.png'); pg.click('#loginBtn'); pg.wait_for_selector('.card')
+    assert len(sent) == n, 'no debe mandar correo'
     pg.click('#logout'); pg.goto('about:blank'); pg.goto('https://panel.mitaller.test/#error=access_denied&error_code=otp_expired&error_description=x')
     pg.wait_for_selector('#loginErr:has-text("venció")')
     b.close()

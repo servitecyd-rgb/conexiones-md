@@ -50,6 +50,7 @@ label{display:block;font-size:14px;color:var(--mute);margin:14px 0 6px}
 .list{display:grid;gap:10px}
 .card{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
 .card .row{display:flex;align-items:center;gap:10px}
+#pf .row{display:flex;gap:10px;margin-top:14px}
 .card h2{flex:1;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card p{color:var(--mute);font-size:14px;margin-top:4px}
 .pill{flex:none;font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;color:var(--c);border:1px solid var(--c);white-space:nowrap}
@@ -88,9 +89,10 @@ h3{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
 <body>
 <section class="login" id="login" hidden>
   <h1>Panel <span>Mi Taller</span></h1>
-  <p class="hint">Solo para el dueño del producto. Entras con un enlace que llega a tu correo, sin contraseña.</p>
+  <p class="hint">Solo para el dueño del producto. Entras con tu contraseña o con un enlace que llega a tu correo.</p>
   <form id="loginForm" autocomplete="on">
     <label for="email">Correo</label><input id="email" type="email" autocomplete="username" inputmode="email" required>
+    <div id="passBox"><label for="pass">Contraseña <span class="hint">(si ya creaste una; si no, déjala vacía y te mandamos un enlace)</span></label><input id="pass" type="password" autocomplete="current-password"></div>
     <div id="otpBox" hidden>
       <p class="hint"><b>Te mandamos un correo.</b> Ábrelo en este mismo teléfono y toca <b>Sign in</b>: entras directo. Revisa también spam.</p>
       <label for="otp">Si en vez de enlace te llegó un código de 6 números, escríbelo aquí</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
@@ -103,7 +105,7 @@ h3{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
 
 <div id="app" hidden>
   <header>
-    <div class="top"><h1>Panel <span>Mi Taller</span></h1><button class="ghost" id="reload" title="Actualizar">Actualizar</button><button class="ghost" id="logout">Salir</button></div>
+    <div class="top"><h1>Panel <span>Mi Taller</span></h1><button class="ghost" id="reload" title="Actualizar">Actualizar</button><button class="ghost" id="setPass">Contraseña</button><button class="ghost" id="logout">Salir</button></div>
     <nav class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="talleres">Talleres</button>
       <button role="tab" aria-selected="false" data-tab="codigos">Códigos</button>
@@ -155,15 +157,19 @@ function showLogin() { $('#app').hidden = true; $('#login').hidden = false; otpM
 let otpSent = false;
 function otpMode(on) {
   otpSent = on; $('#otpBox').hidden = !on; $('#otherMail').hidden = !on; $('#email').readOnly = on;
-  $('#loginBtn').textContent = on ? 'Entrar con el código' : 'Enviarme el enlace';
+  $('#passBox').hidden = on; btnText();
 }
+function btnText() { $('#loginBtn').textContent = otpSent ? 'Entrar con el código' : $('#pass').value ? 'Entrar' : 'Enviarme el enlace'; }
+$('#pass').addEventListener('input', btnText);
 $('#otherMail').onclick = () => { otpMode(false); $('#otp').value = ''; $('#loginErr').textContent = ''; $('#email').focus(); };
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault(); const b = $('#loginBtn'); const email = $('#email').value.trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return void ($('#loginErr').textContent = 'Escribe tu correo.');
   b.disabled = true; $('#loginErr').textContent = '';
   try {
-    if (!otpSent) { await authCall('otp?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { email, create_user: true }); otpMode(true); }
+    const password = $('#pass').value;
+    if (!otpSent && password) { await auth('password', { email, password }); $('#pass').value = ''; btnText(); await start(); }
+    else if (!otpSent) { await authCall('otp?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { email, create_user: true }); otpMode(true); }
     else {
       const token = $('#otp').value.replace(/\D/g, '');
       if (token.length < 6) { $('#loginErr').textContent = 'Escribe el código de 6 números.'; return; }
@@ -171,12 +177,36 @@ $('#loginForm').addEventListener('submit', async e => {
     }
   } catch (err) {
     $('#loginErr').textContent = err.message === 'permiso' ? 'Ese correo no es dueño del panel.'
-      : err.status === 429 ? 'Pediste muchos códigos. Espera un minuto y vuelve a intentar.'
+      : err.status === 429 ? 'Supabase solo deja mandar unos pocos correos por hora. Espera más o menos una hora y pide el enlace una sola vez.'
+      : !otpSent && $('#pass').value && err.status === 400 ? 'Correo o contraseña incorrectos. Si no has creado contraseña, déjala vacía y pide el enlace.'
       : otpSent && (err.status === 400 || err.status === 403) ? 'El código no es correcto o ya venció. Revisa el último correo o pide otro.'
       : err.status ? 'No se pudo enviar el código. Intenta de nuevo en un rato.' : 'No hay conexión. Intenta de nuevo.';
   } finally { b.disabled = false; }
 });
 $('#logout').onclick = logout;
+/* Crear o cambiar la contraseña del panel, para no depender del correo */
+$('#setPass').onclick = () => {
+  const d = $('#dlg');
+  d.innerHTML = `<div class="sheet"><h2>Contraseña del panel</h2><p class="hint">Con ella entras sin esperar el correo. Mínimo 8 caracteres.</p>
+    <form method="dialog" id="pf"><label for="np">Nueva contraseña</label><input id="np" type="password" autocomplete="new-password" required>
+    <label for="np2">Repítela</label><input id="np2" type="password" autocomplete="new-password" required><p class="err" id="pErr"></p>
+    <div class="row"><button class="btn primary" id="pSave">Guardar</button><button class="ghost" type="button" id="pClose">Cerrar</button></div></form></div>`;
+  d.showModal(); $('#np').focus(); d.oninput = () => { $('#pErr').textContent = ''; };
+  $('#pClose').onclick = () => d.close();
+  $('#pf').onsubmit = async e => {
+    e.preventDefault(); const a = $('#np').value, b = $('#np2').value;
+    $('#pErr').textContent = '';
+    if (a.length < 8) return void ($('#pErr').textContent = 'Mínimo 8 caracteres.');
+    if (a !== b) return void ($('#pErr').textContent = 'No coinciden.');
+    try {
+      if (Date.now() > ses.until) await auth('refresh_token', { refresh_token: ses.refresh });
+      const r = await fetch(`${CLOUD.url}/auth/v1/user`, { method: 'PUT', headers: { apikey: CLOUD.key, Authorization: `Bearer ${ses.access}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: a }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return void ($('#pErr').textContent = j.error_code === 'weak_password' ? 'Muy fácil, usa una más larga.' : j.error_code === 'same_password' ? 'Es la misma que ya tenías.' : 'No se pudo guardar. Intenta de nuevo.');
+      d.close(); toast('Contraseña guardada');
+    } catch { $('#pErr').textContent = 'No hay conexión.'; }
+  };
+};
 
 /* ---- estado ---- */
 let shops = [], codes = [], tab = 'talleres', filter = 'todos', q = '';
