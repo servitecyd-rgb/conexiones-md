@@ -1,7 +1,7 @@
 /* Cálculos de dinero. Todo se guarda en centavos de dólar (enteros). */
 (function (root) {
   'use strict';
-  const FUNDS = ['sueldo', 'gastos', 'capital', 'reposicion'];
+  const isFund = k => typeof k === 'string' && /^[a-z0-9_]{1,24}$/.test(k) && k !== 'abonos' && k !== 'total';
   const CLOSED = ['entregado', 'devuelto'];
 
   // Acepta "1.234,56", "1234.56", "12,5"
@@ -20,14 +20,33 @@
     return Number.isFinite(n) ? Math.round(n * 100) : 0;
   }
 
-  // Ganancia en 3 partes. Los centavos que sobran van a capital. Las pérdidas salen de capital.
-  function split(profit, weights) {
+  /* Apartados del taller: [[id, %], ...]. Lo que no es del técnico se reparte entre ellos.
+     'capital' siempre existe: recibe los centavos que sobran y las pérdidas. */
+  let cur = null;
+  const setParts = p => { cur = p && p.length ? p.map(([k, v]) => [k, Number(v) || 0]) : null; };
+  // Lo entregado guarda sus apartados; lo entregado antes de que existieran usa gastos/capital de sus pesos
+  const partsOf = job => job.shares || (job.weights ? null : cur);
+
+  // weights = [técnico, gastos, capital] (solo cuenta la parte del técnico cuando hay apartados)
+  function split(profit, weights, parts) {
     const w = weights && weights.length === 3 ? weights : [1, 1, 1];
     const t = w[0] + w[1] + w[2];
-    if (profit <= 0 || t <= 0) return { sueldo: 0, gastos: 0, capital: profit };
-    const sueldo = Math.floor(profit * w[0] / t);
-    const gastos = Math.floor(profit * w[1] / t);
-    return { sueldo, gastos, capital: profit - sueldo - gastos };
+    if (!parts) {
+      if (profit <= 0 || t <= 0) return { sueldo: 0, gastos: 0, capital: profit };
+      const sueldo = Math.floor(profit * w[0] / t);
+      const gastos = Math.floor(profit * w[1] / t);
+      return { sueldo, gastos, capital: profit - sueldo - gastos };
+    }
+    const out = { sueldo: 0 };
+    for (const [k] of parts) out[k] = 0;
+    out.capital = 0;
+    if (profit <= 0 || t <= 0) { out.capital = profit; return out; }
+    out.sueldo = Math.floor(profit * w[0] / t);
+    const rest = profit - out.sueldo, pt = parts.reduce((a, [, v]) => a + v, 0);
+    let left = rest;
+    if (pt > 0) for (const [k, v] of parts) if (k !== 'capital') { out[k] = Math.floor(rest * v / pt); left -= out[k]; }
+    out.capital = left;
+    return out;
   }
 
   const sum = (arr, f) => (arr || []).reduce((a, x) => a + f(x), 0);
@@ -43,21 +62,21 @@
      y lo que sobra es ganancia. Mientras el equipo no se entrega, los abonos quedan retenidos. */
   function settle(job, defaultWeights) {
     const cost = investment(job), total = price(job), cobrado = paid(job);
-    const weights = job.weights || defaultWeights;
+    const weights = job.weights || defaultWeights, parts = partsOf(job);
     const out = {
       price: total, cost, paid: cobrado, profit: total - cost,
       balance: Math.max(0, total - cobrado), closed: isClosed(job),
-      planned: split(total - cost, weights),
-      reposicion: 0, dist: { sueldo: 0, gastos: 0, capital: 0 }, held: 0,
+      planned: split(total - cost, weights, parts),
+      reposicion: 0, dist: { sueldo: 0, capital: 0 }, held: 0,
     };
     if (!out.closed) { out.held = cobrado; return out; }
     const c = Math.min(cobrado, total);
     if (total >= cost) {
       out.reposicion = Math.min(c, cost);
-      out.dist = split(c - out.reposicion, weights);
+      out.dist = split(c - out.reposicion, weights, parts);
     } else if (c >= total) {
       out.reposicion = cost;
-      out.dist = { sueldo: 0, gastos: 0, capital: total - cost };
+      out.dist = { sueldo: 0, capital: total - cost };
     } else out.reposicion = c;
     out.held = Math.max(0, cobrado - total);
     return out;
@@ -65,13 +84,14 @@
 
   function funds(orders, sales, movements, weights) {
     const f = { sueldo: 0, gastos: 0, capital: 0, reposicion: 0, abonos: 0 };
+    const add = (k, v) => { f[k] = (f[k] || 0) + v; };
     for (const job of [...orders, ...sales]) {
       const s = settle(job, weights);
-      f.sueldo += s.dist.sueldo; f.gastos += s.dist.gastos; f.capital += s.dist.capital;
-      f.reposicion += s.reposicion; f.abonos += s.held;
+      for (const [k, v] of Object.entries(s.dist)) add(k, v);
+      add('reposicion', s.reposicion); add('abonos', s.held);
     }
-    for (const m of movements) if (FUNDS.includes(m.fund)) f[m.fund] += m.amountCents;
-    f.total = f.sueldo + f.gastos + f.capital + f.reposicion + f.abonos;
+    for (const m of movements) if (isFund(m.fund)) add(m.fund, m.amountCents);
+    f.total = Object.values(f).reduce((a, v) => a + v, 0);
     return f;
   }
 
@@ -148,7 +168,7 @@
   }
   const validCode = s => /^[2-9A-HJ-NP-Z]{12}$/.test(normCode(s));
 
-  const api = { TRIAL_DAYS, license, period, normCode, validCode, same, merge3, setDec, setCountry, toCents, split, investment, price, paid, settle, funds, stockMap, avgCost, usdFromVes, vesFromUsd, waPhone, isClosed, CLOSED };
+  const api = { TRIAL_DAYS, setParts, partsOf, isFund, license, period, normCode, validCode, same, merge3, setDec, setCountry, toCents, split, investment, price, paid, settle, funds, stockMap, avgCost, usdFromVes, vesFromUsd, waPhone, isClosed, CLOSED };
   root.Calc = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

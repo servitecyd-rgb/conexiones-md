@@ -20,7 +20,8 @@ async def main():
         pg=await ctx.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.set_default_timeout(8000)
         await pg.goto(URL)
         await welcome_pass(pg)
-        for k,v in [('an','Carla'),('ap','1111'),('tn','José'),('tp','2222'),('sn','Andrés'),('sp','3333')]: await pg.fill(f'#lock [name={k}]',v)
+        await pg.click('[data-addworker]')
+        for k,v in [('an','Carla'),('ap','1111'),('wn0','José'),('wp0','2222'),('wn1','Andrés'),('wp1','3333')]: await pg.fill(f'#lock [name={k}]',v)
         await pg.click('#lock button.primary')
         async def login(n,pin):
             await pg.select_option('#lock [name=user]',label=n); await pg.fill('#lock [name=pin]',pin); await pg.click('#lock button.primary'); await pg.wait_for_selector('#lock',state='hidden')
@@ -36,7 +37,7 @@ async def main():
         await pg.click('[data-range="6"]'); print('Andrés 7 días',await split()); assert await split()==['$5,00','$17,50','$8,75','$8,75']
         assert await pg.locator('.row.day').count()==2
         await pg.screenshot(path='/tmp/shots/r1-resumen.png',full_page=True)
-        await pg.goto(URL+'#/tecnico/'+ids[1]); await pg.wait_for_selector('h2:has-text("A José se le debe")'); print('José',await split()); assert await split()==['$0,00','$6,66','$6,66','$6,68']
+        await pg.goto(URL+'#/tecnico/'+ids[1]); await pg.wait_for_selector('h2:has-text("A José se le debe")'); print('José',await split()); assert await split()==['$0,00','$10,00','$5,00','$5,00']
         await pg.click('[data-act=paytech]'); await pg.click('dialog footer .btn'); await pg.wait_for_selector('dialog[open]',state='hidden')
         assert '$0,00' in await pg.inner_text('.hero .big')
         await pg.goto(URL+'#/recibir'); assert 'Zelle' not in await pg.inner_text('#intake')

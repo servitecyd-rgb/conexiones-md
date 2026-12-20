@@ -48,7 +48,8 @@ async def main():
         # ---- teléfono 1 con datos de la versión 1.1
         a=await Phone('tel1',OLD).start(b); pg=a.pg
         await welcome_pass(pg)
-        for k,v in [('an','Ana'),('ap','1111'),('tn','Luis'),('tp','2222'),('sn','Pedro'),('sp','3333')]: await pg.fill(f'#lock [name={k}]',v)
+        await pg.click('[data-addworker]')
+        for k,v in [('an','Ana'),('ap','1111'),('wn0','Luis'),('wp0','2222'),('wn1','Pedro'),('wp1','3333')]: await pg.fill(f'#lock [name={k}]',v)
         await pg.click('#lock button.primary'); await a.login('Ana','1111')
         await a.go('inventario'); await pg.click('[data-act=newprod]'); await pg.fill('[name=name]','Pantalla A14'); await pg.fill('[name=cost]','15'); await pg.fill('[name=price]','30'); await pg.fill('[name=qty]','4'); await a.ok()
         await a.go('dinero'); await pg.click('[data-act=move][data-id=capital]'); await pg.select_option('[name=type]','aporte'); await pg.fill('[name=amount]','100'); await a.ok()
@@ -100,7 +101,7 @@ async def main():
         await h.pg.wait_for_selector('#net.ok')
         print('4 sin internet se guarda y al volver se juntan los cambios de ambos')
         # ---- porcentaje y pago cambian desde la administradora
-        await w.go('ajustes'); await w.pg.click('button.row:has-text("Pedro")'); await w.pg.select_option('[name=mode]','otro'); await w.pg.fill('[name=custom]','40'); await w.ok()
+        await w.go('ajustes'); await w.pg.click('button.row:has-text("Pedro")'); await w.pg.fill('[name=pct]','40'); await w.ok()
         await w.go('dinero'); await w.pg.click('.row:has-text("Pedro") [data-act=paytech]'); await w.ok(); await w.sync()
         await h.sync()
         assert await h.ev("[me.weights, paidTo(me.id), owedTo(me.id)]")==[[40,30,30],1500,0]

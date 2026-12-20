@@ -16,12 +16,12 @@ function orderRow(o) {
 const empty = (text, href, label) => h`<div class="empty"><p>${text}</p>${href ? h`<a class="btn primary" href="${href}">${label}</a>` : ''}</div>`;
 
 function periodTotals(from, to) {
-  const t = { count: 0, billed: 0, cost: 0, repo: 0, sueldo: 0, gastos: 0, capital: 0, jobs: [] };
+  const t = { count: 0, billed: 0, cost: 0, repo: 0, dist: { sueldo: 0 }, jobs: [] };
   for (const j of [...S.orders, ...S.sales]) {
     const s = settleOf(j), when = dayKey(whenDone(j));
     if (!s.closed || when < from || when > to) continue;
     t.count++; t.billed += s.price; t.cost += s.cost; t.repo += s.reposicion;
-    t.sueldo += s.dist.sueldo; t.gastos += s.dist.gastos; t.capital += s.dist.capital; t.jobs.push(j);
+    addDist(t.dist, s.dist); t.jobs.push(j);
   }
   t.profit = t.billed - t.cost;
   return t;
@@ -53,7 +53,7 @@ function viewHome() {
     ${!DB.persistent ? h`<p class="alert">Este navegador no está guardando datos. Ábrela en Chrome o Safari, sin modo incógnito.</p>` : ''}
     <section class="hero"><h2>Ganancia de este mes</h2><p class="big">${usd(month.profit)}</p>
       <p class="hint">${inBs(month.profit)} en ${month.count} ${month.count === 1 ? 'trabajo' : 'trabajos'}</p>
-      ${splitBar(month, month.repo)}</section>
+      ${splitBar(month.dist, month.repo)}</section>
     <div class="stats">
       <a href="#/ordenes"><b>${open.length}</b><span>en el taller</span></a>
       <a href="#/ordenes/listo"><b>${ready}</b><span>${ready === 1 ? 'listo' : 'listos'}</span></a>
@@ -128,7 +128,7 @@ async function submitIntake(form) {
   if (payment) o.payments = [payment];
   if (isAdmin()) {
     o.techId = g('tech');
-    if (Calc.CLOSED.includes(o.status)) o.weights = [...weightsFor(o)];
+    if (Calc.CLOSED.includes(o.status)) freeze(o);
   } else if (!old) o.techId = me.id;
   await save('orders', o);
   if (!old && !connected()) { S.cfg.nextOrder = o.number + 1; await saveCfg(); }
@@ -204,7 +204,7 @@ async function setStatus(id, status) {
   const o = getOrder(id);
   if (status === 'entregado') { render(); return orderActions.deliver(id); }
   if (status === 'devuelto') { render(); return returnSheet(id); }
-  o.status = status; delete o.deliveredAt; delete o.weights;
+  o.status = status; delete o.deliveredAt; unfreeze(o);
   await putOrder(o, 'Estado: ' + STATUS[status]);
 }
 
@@ -212,7 +212,7 @@ function returnSheet(id) {
   const o = getOrder(id), paid = Calc.paid(o);
   sheet('Devuelto sin reparar', h`${money('¿Cuánto se cobra por la revisión? ' + cs(), 'price', 0)}<p class="hint">Déjalo en cero si no cobras. ${paid ? 'Ya te abonó ' + usd(paid) + '.' : ''} Si compraste algo que no usaste, quítalo antes de la inversión.</p>`,
     async d => {
-      Object.assign(o, { status: 'devuelto', priceCents: Calc.toCents(d.price), deliveredAt: Date.now(), weights: [...weightsFor(o)] });
+      Object.assign(o, { status: 'devuelto', priceCents: Calc.toCents(d.price), deliveredAt: Date.now() }); freeze(o);
       await putOrder(o, 'Marcado como devuelto');
     }, 'Marcar devuelto');
 }
@@ -256,7 +256,7 @@ function deliverSheet(id) {
     ${field('Meses de garantía', 'warranty', o.warranty, 'type="number" min="0" max="24"')}`,
     async (d, f) => {
       if (s.balance) { const p = readPayment(d, f, s.balance); if (p === false) return false; if (p) o.payments.push(p); }
-      Object.assign(o, { status: 'entregado', deliveredAt: Date.now(), warranty: Number(d.warranty) || 0, weights: [...weightsFor(o)] });
+      Object.assign(o, { status: 'entregado', deliveredAt: Date.now(), warranty: Number(d.warranty) || 0 }); freeze(o);
       await putOrder(o, cap(W.noun()) + ' entregad' + W.a());
     }, 'Entregar', f => { if (s.balance) bindPayment(f, s.balance); });
 }
@@ -269,7 +269,7 @@ function priceSheet(id) {
       o.priceCents = p; await putOrder(o, 'Precio guardado');
     }, 'Guardar precio', f => {
       const show = () => { const p = Calc.toCents(f.elements.price.value);
-        const parts = Calc.split(p - cost, o.weights || weightsFor(o));
+        const parts = Calc.split(p - cost, o.weights || weightsFor(o), Calc.partsOf(o));
         $('[data-live]', f).innerHTML = val(h`<p class="live">${inBs(p)}</p>${isAdmin() ? splitBar(parts, Math.min(cost, p))
           : mine ? h`<div class="totals"><div><span>Invertido</span><b>${usd(cost)}</b></div><div><span>Tu parte</span><b class="good">${usd(parts.sueldo)}</b></div></div>` : ''}`); };
       f.elements.price.oninput = show; show();
@@ -323,7 +323,7 @@ const orderActions = {
     const o = getOrder(id);
     confirmSheet('Reingresar por garantía', 'Crea una orden nueva sin cobro. Lo que gastes en ella se descuenta del capital al entregarla.', 'Crear orden', async () => {
       const n = { ...o, id: uid(), number: nextNumber(S.orders, S.cfg.nextOrder), serie: mySerie(), createdAt: Date.now(), status: 'recibido', parts: [], extras: [], payments: [], photos: [], priceCents: 0, estimate: 0, dueDate: '', work: '', warranty: 0, warrantyOf: o.id, fault: 'Garantía de la orden ' + orderNo(o) };
-      delete n.deliveredAt; delete n.weights;
+      delete n.deliveredAt; unfreeze(n);
       if (!connected()) { S.cfg.nextOrder = n.number + 1; await saveCfg(); }
       await save('orders', n); location.hash = '#/orden/' + n.id;
     });
@@ -334,7 +334,7 @@ const _deliver = orderActions.deliver;
 orderActions.deliver = id => {
   const o = getOrder(id);
   if (o.warrantyOf && !o.priceCents) return confirmSheet(`Entregar ${W.noun()}`, 'Entrega por garantía, sin cobro.', 'Entregar', async () => {
-    Object.assign(o, { status: 'entregado', deliveredAt: Date.now(), weights: [...weightsFor(o)] }); await putOrder(o, cap(W.noun()) + ' entregad' + W.a());
+    Object.assign(o, { status: 'entregado', deliveredAt: Date.now() }); freeze(o); await putOrder(o, cap(W.noun()) + ' entregad' + W.a());
   });
   _deliver(id);
 };

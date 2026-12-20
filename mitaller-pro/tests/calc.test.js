@@ -90,3 +90,31 @@ test('código de activación: se acepta con o sin guiones y MT', () => {
   assert.ok(C.validCode('MT-ABCD-2345-WXYZ') && C.validCode('abcd2345wxyz'));
   assert.ok(!C.validCode('MT-ABCD-2345-WXY') && !C.validCode('MT-ABC0-2345-WXYZ') && !C.validCode(''));
 });
+
+test('apartados: 50% al trabajador y el otro 50% en tres partes', () => {
+  C.setParts([['capital', 50], ['local', 30], ['socio', 20]]);
+  const s = C.settle(order(), [50, 25, 25]); // ganancia 3000
+  assert.deepEqual(s.dist, { sueldo: 1500, capital: 750, local: 450, socio: 300 });
+  assert.equal(s.reposicion, 1500);
+  const f = C.funds([order()], [], [{ fund: 'local', amountCents: -200 }, { fund: '<x>', amountCents: 999 }], [50, 25, 25]);
+  assert.equal(f.local, 250); assert.equal(f['<x>'], undefined); assert.equal(f.total, 4300);
+  C.setParts(null);
+});
+test('apartados: todo el resto a la tienda; los centavos y pérdidas van a capital', () => {
+  C.setParts([['capital', 100], ['gastos', 0]]);
+  assert.deepEqual(C.split(1001, [50, 25, 25], [['capital', 100], ['gastos', 0]]), { sueldo: 500, capital: 501, gastos: 0 });
+  for (let p = 0; p < 300; p++) { const d = C.split(p, [33.3, 1, 1], [['a', 1], ['capital', 1], ['b', 1]]); assert.equal(d.sueldo + d.a + d.b + d.capital, p); }
+  const loss = C.settle(order({ priceCents: 1000, payments: [{ usdCents: 1000 }] }), [50, 25, 25]);
+  assert.equal(loss.dist.capital, -500);
+  C.setParts(null);
+});
+test('lo entregado antes no cambia cuando se cambian los apartados', () => {
+  C.setParts([['capital', 100]]);
+  const viejo = order({ weights: [1, 1, 1] }); // entregado sin apartados guardados: gastos/capital como antes
+  assert.deepEqual(C.settle(viejo, [1, 1, 1]).dist, { sueldo: 1000, gastos: 1000, capital: 1000 });
+  const congelado = order({ weights: [50, 25, 25], shares: [['gastos', 50], ['capital', 50]] });
+  assert.deepEqual(C.settle(congelado, [1, 1, 1]).dist, { sueldo: 1500, gastos: 750, capital: 750 });
+  const abierto = order({ status: 'listo' }); // sin entregar: usa los apartados de hoy
+  assert.deepEqual(C.settle(abierto, [50, 25, 25]).planned, { sueldo: 1500, capital: 1500 });
+  C.setParts(null);
+});

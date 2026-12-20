@@ -1,7 +1,7 @@
 /* Inventario, ventas, clientes, dinero, reportes y ajustes. */
 'use strict';
 
-const fundOptions = [['reposicion', 'Reposición de inversión'], ['capital', 'Capital del negocio'], ['', 'Dinero aparte o ya lo tenía']];
+const fundOptions = () => [['reposicion', fundName('reposicion')], ...activeFunds().map(f => [f.id, f.name]), ['', 'Dinero aparte o ya lo tenía']];
 const stockNow = () => Calc.stockMap(S.products, S.orders, S.sales);
 
 function viewInventory(filter) {
@@ -26,7 +26,7 @@ function productSheet(id) {
     ${field('Código (opcional)', 'code', p ? p.code : '')}
     <div class="two">${money('Costo por unidad ' + cs(), 'cost', p ? p.costCents : 0)}${money('Precio de venta ' + cs(), 'price', p ? p.priceCents : 0)}</div>
     <div class="two">${p ? '' : field('Cantidad', 'qty', 1, 'type="number" min="0"')}${field('Avisar cuando queden', 'min', p ? p.min : 1, 'type="number" min="0"')}</div>
-    ${p ? '' : select('¿Con qué dinero se pagó?', 'fund', fundOptions, '')}`,
+    ${p ? '' : select('¿Con qué dinero se pagó?', 'fund', fundOptions(), '')}`,
     async (d, f) => {
       if (!d.name.trim()) return fail(f, 'Falta el nombre.');
       const n = p ? structuredClone(p) : { id: uid(), entries: [] };
@@ -67,8 +67,8 @@ function viewSale() {
   const recent = [...S.sales].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
   return h`${cart.map((i, k) => h`<div class="row"><span class="grow"><b>${i.name}</b><small>${i.qty} × ${usd(i.priceCents)}</small></span><span class="num">${usd(i.qty * i.priceCents)}</span><button class="ico" data-act="uncart" data-i="${k}" aria-label="Quitar ${i.name}">${icon('trash')}</button></div>`)}
     ${cart.length ? h`<div class="totals"><div><span>Total</span><b>${usd(total)}</b><small>${inBs(total)}</small></div>${isAdmin() ? h`<div><span>Ganancia</span><b class="${total < cost ? 'bad' : 'good'}">${usd(total - cost)}</b></div>`
-        : h`<div><span>Tu parte</span><b class="good">${usd(Calc.split(total - cost, weightsFor({ techId: me.id, items: cart })).sueldo)}</b></div>`}</div>
-      ${isAdmin() ? splitBar(Calc.split(total - cost, [0, 1, 1]), Math.min(cost, total)) : ''}<button class="btn primary wide" data-act="checkout">Cobrar</button>` : ''}
+        : h`<div><span>Tu parte</span><b class="good">${usd(Calc.split(total - cost, weightsFor({ techId: me.id, items: cart }), Calc.partsOf({})).sueldo)}</b></div>`}</div>
+      ${isAdmin() ? splitBar(Calc.split(total - cost, [0, 1, 1], Calc.partsOf({})), Math.min(cost, total)) : ''}<button class="btn primary wide" data-act="checkout">Cobrar</button>` : ''}
     <h3>Agregar artículo</h3>
     ${avail.length ? h`<input class="search" type="search" placeholder="Buscar" aria-label="Buscar" data-search><div id="list">${avail.map(p => h`<button class="row" data-act="addcart" data-id="${p.id}" data-text="${p.name.toLowerCase()}"><span class="grow"><b>${p.name}</b><small>Quedan ${stock[p.id]}</small></span><span class="num">${usd(p.priceCents)}</span></button>`)}</div>`
       : empty('No hay artículos con existencia.', '#/inventario', 'Ir a inventario')}
@@ -80,7 +80,7 @@ const gestionActions = {
   newprod: () => productSheet(), editprod: id => productSheet(id),
   buy(id) {
     const p = structuredClone(S.products.find(x => x.id === id));
-    sheet('Entró mercancía', h`<div class="two">${field('Cantidad', 'qty', 1, 'type="number" min="1"')}${money('Costo por unidad ' + cs(), 'unit', p.costCents)}</div>${select('¿Con qué dinero se pagó?', 'fund', fundOptions, 'reposicion')}`,
+    sheet('Entró mercancía', h`<div class="two">${field('Cantidad', 'qty', 1, 'type="number" min="1"')}${money('Costo por unidad ' + cs(), 'unit', p.costCents)}</div>${select('¿Con qué dinero se pagó?', 'fund', fundOptions(), 'reposicion')}`,
       async (d, f) => {
         const q = Math.floor(Number(d.qty));
         if (!(q > 0)) return fail(f, 'Escribe la cantidad.');
@@ -125,7 +125,7 @@ const gestionActions = {
         const p = readPayment(d, f, total);
         if (p === false) return false;
         const sale = { id: uid(), number: nextNumber(S.sales, S.cfg.nextSale), serie: mySerie(), createdAt: Date.now(), items: cart, totalCents: total, payments: p ? [p] : [], clientName: d.client.trim(), techId: isAdmin() ? '' : me.id };
-        sale.weights = [...weightsFor(sale)];
+        freeze(sale);
         await save('sales', sale); if (!connected()) { S.cfg.nextSale = sale.number + 1; await saveCfg(); } cart = []; render(); toast('Venta registrada');
       }, 'Registrar venta', f => bindPayment(f, total));
   },
@@ -169,23 +169,24 @@ function viewTech(id) {
   if (!u || u.role !== 'tecnico') return empty('Ese técnico ya no existe.', '#/dinero', 'Ver dinero');
   const today = dayKey(Date.now());
   period = period || { from: today.slice(0, 8) + '01', to: today };
-  const add = (t, j) => { const s = settleOf(j); t.n++; t.billed += s.price; t.cost += s.cost; t.repo += s.reposicion; t.sueldo += s.dist.sueldo; t.gastos += s.dist.gastos; t.capital += s.dist.capital; return t; };
-  const zero = () => ({ n: 0, billed: 0, cost: 0, repo: 0, sueldo: 0, gastos: 0, capital: 0 });
+  const add = (t, j) => { const s = settleOf(j); t.n++; t.billed += s.price; t.cost += s.cost; t.repo += s.reposicion; addDist(t.dist, s.dist); return t; };
+  const zero = () => ({ n: 0, billed: 0, cost: 0, repo: 0, dist: { sueldo: 0 } });
+  const others = dist => distKeys(dist).map(k => `${fundName(k)} ${usd(dist[k])}`).join(', ');
   const jobs = jobsOf(id).filter(j => dayKey(whenDone(j)) >= period.from && dayKey(whenDone(j)) <= period.to).sort((a, b) => whenDone(b) - whenDone(a));
   const total = jobs.reduce(add, zero()), days = new Map();
   for (const j of jobs) { const k = dayKey(whenDone(j)); if (!days.has(k)) days.set(k, { ...zero(), at: whenDone(j) }); add(days.get(k), j); }
-  const [a, b, c] = u.weights, sum = a + b + c || 1, pct = v => nf.format(Math.round(v * 10000 / sum) / 100).replace(/,00$/, '') + '%';
+  const pct = v => nf.format(v).replace(/,00$/, '') + '%';
   const count = n => n + (n === 1 ? ' trabajo' : ' trabajos');
   return h`<section class="hero"><h2>A ${u.name} se le debe</h2><p class="big">${usd(owedTo(id))}</p><p class="hint">Ha ganado ${usd(earned(id))} y se le ha pagado ${usd(paidTo(id))}.</p></section>
     <button class="btn primary wide" data-act="paytech" data-id="${id}">Pagar a ${u.name}</button>
-    <p class="hint">Su condición: ${pct(a)} para él, ${pct(b)} a gastos varios y ${pct(c)} a capital.</p>
+    <p class="hint">Su condición: ${pct(techPct(u))} para él. El resto va a ${fundsSummary() || 'capital'}.</p>
     <div class="actions"><button class="btn small" data-range="0">Hoy</button><button class="btn small" data-range="6">7 días</button><button class="btn small" data-range="mes">Este mes</button><button class="btn small" data-range="todo">Todo</button></div>
     <div class="two">${field('Desde', 'from', period.from, 'type="date" data-period')}${field('Hasta', 'to', period.to, 'type="date" data-period')}</div>
     <div class="totals"><div><span>Facturado</span><b>${usd(total.billed)}</b></div><div><span>Invertido</span><b>${usd(total.cost)}</b></div><div><span>Ganancia</span><b>${usd(total.billed - total.cost)}</b></div></div>
-    ${splitBar(total, total.repo, 'Pago de ' + u.name)}
+    ${splitBar(total.dist, total.repo, 'Pago de ' + u.name)}
     <p class="hint">${count(total.n)} en estas fechas. El reparto cuenta solo lo ya cobrado.</p>
-    ${jobs.length ? h`<h3>Por día</h3>${[...days.values()].map(d => h`<div class="row day"><span class="grow"><b>${dt(d.at)}</b><small>${count(d.n)}. Gastos ${usd(d.gastos)}, capital ${usd(d.capital)}</small></span><span class="num good">${usd(d.sueldo)}<small>su pago</small></span></div>`)}
-      <h3>Cada trabajo</h3>${jobs.map(j => { const s = settleOf(j); return h`<a class="row" href="${j.items ? '#/venta' : '#/orden/' + j.id}"><span class="grow"><b>${j.items ? j.items.map(i => i.name).join(', ') : device(j)}</b><small>Cobro ${usd(s.price)}, inversión ${usd(s.cost)}</small><small>Gastos ${usd(s.dist.gastos)}, capital ${usd(s.dist.capital)}</small></span><span class="num good">${usd(s.dist.sueldo)}${s.balance ? h`<small class="bad">Falta cobrar</small>` : ''}</span></a>`; })}`
+    ${jobs.length ? h`<h3>Por día</h3>${[...days.values()].map(d => h`<div class="row day"><span class="grow"><b>${dt(d.at)}</b><small>${count(d.n)}. ${others(d.dist)}</small></span><span class="num good">${usd(d.dist.sueldo)}<small>su pago</small></span></div>`)}
+      <h3>Cada trabajo</h3>${jobs.map(j => { const s = settleOf(j); return h`<a class="row" href="${j.items ? '#/venta' : '#/orden/' + j.id}"><span class="grow"><b>${j.items ? j.items.map(i => i.name).join(', ') : device(j)}</b><small>Cobro ${usd(s.price)}, inversión ${usd(s.cost)}</small><small>${others(s.dist)}</small></span><span class="num good">${usd(s.dist.sueldo)}${s.balance ? h`<small class="bad">Falta cobrar</small>` : ''}</span></a>`; })}`
       : empty('No hay trabajos entregados en estas fechas.')}`;
 }
 
@@ -200,27 +201,29 @@ function viewMoney() {
   if (!isAdmin()) return viewMyPay();
   const f = Calc.funds(S.orders, S.sales, S.movements, S.cfg.weights);
   const moves = [...S.movements].sort((a, b) => b.at - a.at).slice(0, 40), owed = debtors();
-  const card = k => h`<button class="fund c-${k}" data-act="${k === 'sueldo' ? 'payhint' : 'move'}" data-id="${k}"><span>${FUND_NAME[k]}</span><b class="${f[k] < 0 ? 'bad' : ''}">${usd(f[k])}</b><small>${inBs(f[k])}</small></button>`;
+  const keys = ['sueldo', ...new Set([...activeFunds().map(x => x.id), ...Object.keys(f).filter(k => f[k] && !['sueldo', 'reposicion', 'abonos', 'total'].includes(k))]), 'reposicion'];
+  const card = k => h`<button class="fund ${fundClass(k)}" data-act="${k === 'sueldo' ? 'payhint' : 'move'}" data-id="${k}"><span>${fundName(k)}</span><b class="${f[k] < 0 ? 'bad' : ''}">${usd(f[k])}</b><small>${inBs(f[k])}</small></button>`;
   return h`<section class="hero"><h2>Dinero que debes tener</h2><p class="big">${usd(f.total)}</p><p class="hint">${inBs(f.total)}</p></section>
-    <div class="funds">${['sueldo', 'gastos', 'capital', 'reposicion'].map(card)}</div>
+    <div class="funds">${keys.map(card)}</div>
     ${f.abonos ? h`<p class="hint">Además hay ${usd(f.abonos)} en abonos de ${W.nouns()} sin entregar. Se reparten al entregar.</p>` : ''}
-    <p class="hint">Toca un fondo para anotar un retiro, un gasto o un aporte.</p>
-    <h3>Pago de cada técnico</h3><p class="hint">Toca un nombre para ver su resumen.</p>
+    <p class="hint">Toca un apartado para anotar un retiro, un gasto o un aporte.</p>
+    <button class="btn wide" data-act="funds">Cambiar apartados y porcentajes</button>
+    <h3>Pago de cada trabajador</h3><p class="hint">Toca un nombre para ver su resumen.</p>
     ${S.users.filter(u => u.role === 'tecnico').map(u => h`<div class="row"><a class="grow tech" href="#/tecnico/${u.id}"><b>${u.name}</b><small>Ver resumen. Ganado ${usd(earned(u.id))}</small></a><span class="num">${usd(owedTo(u.id))}<small>se le debe</small></span><button class="btn small" data-act="paytech" data-id="${u.id}">Pagar</button></div>`)}
     <div class="actions"><a class="btn" href="#/reportes">Reportes</a><a class="btn" href="#/clientes">Clientes</a><a class="btn" href="#/actividad">Actividad</a></div>
     ${owed.length ? h`<h3>Por cobrar</h3>${owed.map(j => j.items
       ? h`<a class="row" href="#/venta"><span class="grow"><b>${j.clientName || 'Venta sin nombre'}</b><small>${j.items.map(i => i.name).join(', ')}</small></span><span class="num bad">${usd(Calc.settle(j, S.cfg.weights).balance)}</span></a>`
       : orderRow(j))}` : ''}
     <h3>Movimientos</h3>
-    ${moves.length ? moves.map(m => h`<div class="row"><span class="grow"><b>${m.concept}</b><small>${FUND_NAME[m.fund]}, ${dtime(m.at)}</small></span><span class="num ${m.amountCents < 0 ? 'bad' : 'good'}">${usd(m.amountCents)}</span>
+    ${moves.length ? moves.map(m => h`<div class="row"><span class="grow"><b>${m.concept}</b><small>${fundName(m.fund)}, ${dtime(m.at)}</small></span><span class="num ${m.amountCents < 0 ? 'bad' : 'good'}">${usd(m.amountCents)}</span>
       <button class="ico" data-act="delmove" data-id="${m.id}" aria-label="Borrar movimiento" ${m.type === 'compra' ? raw('hidden') : ''}>${icon('trash')}</button></div>`) : empty('Aquí aparecen tus retiros, gastos, compras y aportes.')}`;
 }
 function movementSheet(fund) {
   const bal = Calc.funds(S.orders, S.sales, S.movements, S.cfg.weights)[fund];
-  sheet(FUND_NAME[fund], h`<p class="hint">Disponible: ${usd(bal)}</p>
+  sheet(fundName(fund), h`<p class="hint">Disponible: ${usd(bal)}</p>
     ${select('Qué pasó', 'type', [['salida', 'Salió dinero (gasto o retiro)'], ['aporte', 'Entró dinero (aporte)'], ['traspaso', 'Pasar a otro fondo']], 'salida')}
     ${money('Monto ' + cs(), 'amount', 0)}${field('Concepto', 'concept', '', 'placeholder="Alquiler, luz, herramienta"')}
-    ${select('Si es un traspaso, hacia', 'to', Object.entries(FUND_NAME).filter(([k]) => k !== fund && k !== 'sueldo'), fund === 'capital' ? 'gastos' : 'capital')}`,
+    ${select('Si es un traspaso, hacia', 'to', [...activeFunds().map(x => [x.id, x.name]), ['reposicion', fundName('reposicion')]].filter(([k]) => k !== fund), fund === 'capital' ? (activeFunds().find(x => x.id !== 'capital') || { id: 'reposicion' }).id : 'capital')}`,
     async (d, f) => {
       const c = Calc.toCents(d.amount);
       if (c <= 0) return fail(f, 'Escribe el monto.');
@@ -257,7 +260,7 @@ function viewReports() {
   return h`<div class="actions"><button class="btn small" data-range="0">Hoy</button><button class="btn small" data-range="6">7 días</button><button class="btn small" data-range="mes">Este mes</button><button class="btn small" data-range="todo">Todo</button></div>
     <div class="two">${field('Desde', 'from', period.from, 'type="date" data-period')}${field('Hasta', 'to', period.to, 'type="date" data-period')}</div>
     <div class="totals"><div><span>Facturado</span><b>${usd(t.billed)}</b></div><div><span>Invertido</span><b>${usd(t.cost)}</b></div><div><span>Ganancia</span><b class="${t.profit < 0 ? 'bad' : 'good'}">${usd(t.profit)}</b></div></div>
-    ${splitBar(t, t.repo)}
+    ${splitBar(t.dist, t.repo)}
     <p class="hint">${t.count} trabajos entregados y ventas. El reparto cuenta solo lo ya cobrado.</p>
     ${Object.keys(byWork).length ? h`<h3>Lo que más se hizo</h3>${Object.entries(byWork).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, n]) => h`<div class="row"><span class="grow">${w}</span><span class="num">${n}</span></div>`)}` : ''}
     <button class="btn wide" data-act="csv">Descargar para Excel</button>`;
@@ -266,10 +269,11 @@ function exportCsv() {
   const t = periodTotals(period.from, period.to);
   const q = v => '"' + String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
   const n = c => (c / 100).toFixed(2).replace('.', ',');
-  const rows = [['Fecha', 'Número', 'Cliente', 'Equipo o venta', 'Trabajo', 'Cobrado', 'Inversión', 'Ganancia', 'Pago técnico', 'Gastos varios', 'Capital', 'Falta por cobrar', 'Técnico'].map(q)];
+  const keys = distKeys(t.dist);
+  const rows = [['Fecha', 'Número', 'Cliente', 'Equipo o venta', 'Trabajo', 'Cobrado', 'Inversión', 'Ganancia', fundName('sueldo'), ...keys.map(fundName), 'Falta por cobrar', 'Técnico'].map(q)];
   t.jobs.forEach(j => {
     const s = settleOf(j);
-    rows.push([q(dayKey(j.items ? j.createdAt : j.deliveredAt)), q((j.items ? 'V' : '') + orderNo(j)), q(j.items ? j.clientName : clientOf(j).name), q(j.items ? j.items.map(i => i.name).join(', ') : device(j)), q(j.work || ''), n(s.price), n(s.cost), n(s.profit), n(s.dist.sueldo), n(s.dist.gastos), n(s.dist.capital), n(s.balance), q(j.techId ? techName(j.techId) : '')]);
+    rows.push([q(dayKey(j.items ? j.createdAt : j.deliveredAt)), q((j.items ? 'V' : '') + orderNo(j)), q(j.items ? j.clientName : clientOf(j).name), q(j.items ? j.items.map(i => i.name).join(', ') : device(j)), q(j.work || ''), n(s.price), n(s.cost), n(s.profit), n(s.dist.sueldo), ...keys.map(k => n(s.dist[k] || 0)), n(s.balance), q(j.techId ? techName(j.techId) : '')]);
   });
   shareFile(new File(['﻿' + rows.map(r => r.join(';')).join('\r\n')], `taller-${period.from}-a-${period.to}.csv`, { type: 'text/csv' }));
 }

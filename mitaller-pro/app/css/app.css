@@ -26,7 +26,7 @@ h3{font-size:17px;margin:28px 0 10px}
 .split{margin:14px 0}
 .bar{display:flex;gap:3px;height:12px}
 .bar i{border-radius:3px;min-width:4px}
-.c-sueldo{--c:var(--sueldo)}.c-gastos{--c:var(--gastos)}.c-capital{--c:var(--capital)}.c-reposicion{--c:var(--repo)}.c-none{--c:var(--line)}
+.c-sueldo{--c:var(--sueldo)}.c-gastos{--c:var(--gastos)}.c-capital{--c:var(--capital)}.c-reposicion{--c:var(--repo)}.c-none{--c:var(--line)}.c-x0{--c:#a78bfa}.c-x1{--c:#f472b6}.c-x2{--c:#facc15}.c-x3{--c:#2dd4bf}
 .bar i{background:var(--c)}
 .split dl{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:10px}
 .split dl div{border-left:3px solid var(--c);padding-left:8px}

@@ -45,7 +45,7 @@ class Phone:
         await pg.click('#lock button.primary')
     async def users(s):
         pg = s.pg; await pg.wait_for_selector('#lock [name=an]')
-        for k, v in [('an', 'Marta'), ('ap', '1111'), ('tn', 'Pedro'), ('tp', '2222')]: await pg.fill(f'#lock [name={k}]', v)
+        for k, v in [('an', 'Marta'), ('ap', '1111'), ('wn0', 'Pedro'), ('wp0', '2222')]: await pg.fill(f'#lock [name={k}]', v)
         await pg.click('#lock button.primary'); await s.login('Marta', '1111')
     async def receive(s, model):
         await s.go('recibir'); await s.pg.fill('[name=cname]', 'Cliente Prueba'); await s.pg.fill('#intake [name=model]', model)

@@ -4,9 +4,25 @@ const S = { orders: [], products: [], sales: [], clients: [], movements: [], use
 const DEFAULT_CFG = {
   id: 'cfg', name: 'Mi taller', address: '', phone: '',
   hours: '', weights: [1, 1, 1], warranty: 1, template: 'celulares', money: 'cop', color: 'naranja', logo: '', setupDone: false,
+  funds: [{ id: 'gastos', name: 'Gastos varios', pct: 50 }, { id: 'capital', name: 'Capital del negocio', pct: 50 }], payName: '',
   rateRef: 'usd', usd: 0, eur: 0, rateDate: '', fetchedAt: 0, manual: 0, pin: '', lastBackup: 0, theme: 'oscuro', nextOrder: 1, nextSale: 1,
 };
-const FUND_NAME = { sueldo: 'Pago de técnicos', gastos: 'Gastos varios', capital: 'Capital del negocio', reposicion: 'Reposición de inversión' };
+const FUND_NAME = { sueldo: 'Pago de trabajadores', gastos: 'Gastos varios', capital: 'Capital del negocio', reposicion: 'Reposición de inversión' };
+/* Apartados: los define el administrador (nombre y %). 'capital' siempre está; borrar uno lo apaga (off) para no perder su historia. */
+const allFunds = () => (S.cfg.funds && S.cfg.funds.length ? S.cfg.funds : DEFAULT_CFG.funds);
+const activeFunds = () => allFunds().filter(x => !x.off);
+const applyParts = () => Calc.setParts(activeFunds().map(x => [x.id, x.pct]));
+function fundName(k) {
+  if (k === 'sueldo') return S.cfg.payName || FUND_NAME.sueldo;
+  const x = allFunds().find(f => f.id === k);
+  return x ? x.name : FUND_NAME[k] || 'Apartado borrado';
+}
+const fundClass = k => ['sueldo', 'gastos', 'capital', 'reposicion'].includes(k) ? 'c-' + k : 'c-x' + (Math.max(0, allFunds().findIndex(f => f.id === k)) % 4);
+// Apartados que se muestran de un reparto: los activos con % y cualquiera que tenga dinero
+const distKeys = dist => [...new Set([...allFunds().map(f => f.id), ...Object.keys(dist)])]
+  .filter(k => k !== 'sueldo' && (dist[k] || activeFunds().some(f => f.id === k && f.pct > 0)));
+const addDist = (to, dist) => { for (const [k, v] of Object.entries(dist)) to[k] = (to[k] || 0) + v; return to; };
+const fundsSummary = () => activeFunds().filter(f => f.pct > 0).map(f => `${f.name} ${String(f.pct).replace('.', ',')}%`).join(', ');
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const $ = (s, el) => (el || document).querySelector(s);
@@ -177,7 +193,15 @@ function weightsFor(job) {
   if (!u || u.role !== 'tecnico') return job.items ? [0, 1, 1] : S.cfg.weights;
   return job.items && !u.sales ? [0, 1, 1] : u.weights;
 }
+// % de la ganancia que se lleva el trabajador
+const techPct = u => { const w = u.weights || [1, 1, 1], t = w[0] + w[1] + w[2] || 1; return Math.round(w[0] / t * 10000) / 100; };
 const settleOf = job => Calc.settle(job, job.weights || weightsFor(job));
+// Al entregar se congela el reparto: la parte del técnico y los apartados de ese momento
+function freeze(job) {
+  job.weights = [...weightsFor(job)];
+  job.shares = activeFunds().map(f => [f.id, f.pct]);
+}
+const unfreeze = job => { delete job.weights; delete job.shares; };
 const myShare = job => { const s = settleOf(job); return s.closed ? s.dist.sueldo : s.planned.sueldo; };
 const whenDone = j => (j.items ? j.createdAt : j.deliveredAt) || 0;
 const jobsOf = id => [...S.orders, ...S.sales].filter(j => j.techId === id && Calc.isClosed(j));
@@ -232,7 +256,7 @@ function describe(store, a, b) {
   }
   if (store === 'movements') {
     const m = b || a;
-    if (m.type !== 'compra' && (!a || !b)) out.push(`${b ? 'Anotó' : 'BORRÓ'} movimiento: ${m.concept} ${usd(m.amountCents)} (${FUND_NAME[m.fund]})`);
+    if (m.type !== 'compra' && (!a || !b)) out.push(`${b ? 'Anotó' : 'BORRÓ'} movimiento: ${m.concept} ${usd(m.amountCents)} (${fundName(m.fund)})`);
   }
   if (store === 'users' && b) out.push(a ? `Cambió el usuario ${b.name}` : `Creó el usuario ${b.name}`);
   return out;
@@ -240,9 +264,9 @@ function describe(store, a, b) {
 
 /* Barra de reparto: el corazón de la app */
 function splitBar(dist, repo, payLabel) {
-  const parts = [['reposicion', repo], ['sueldo', dist.sueldo], ['gastos', dist.gastos], ['capital', dist.capital]];
+  const parts = [['reposicion', repo], ['sueldo', dist.sueldo], ...distKeys(dist).map(k => [k, dist[k]])];
   const total = parts.reduce((a, [, v]) => a + Math.max(0, v), 0);
   return h`<div class="split">
-    <div class="bar" aria-hidden="true">${total ? parts.map(([k, v]) => v > 0 ? h`<i class="c-${k}" style="flex:${v}"></i>` : '') : h`<i class="c-none" style="flex:1"></i>`}</div>
-    <dl>${parts.map(([k, v]) => h`<div class="c-${k}"><dt>${k === 'sueldo' && payLabel ? payLabel : FUND_NAME[k]}</dt><dd>${usd(v)}</dd></div>`)}</dl></div>`;
+    <div class="bar" aria-hidden="true">${total ? parts.map(([k, v]) => v > 0 ? h`<i class="${fundClass(k)}" style="flex:${v}"></i>` : '') : h`<i class="c-none" style="flex:1"></i>`}</div>
+    <dl>${parts.map(([k, v]) => h`<div class="${fundClass(k)}"><dt>${k === 'sueldo' && payLabel ? payLabel : fundName(k)}</dt><dd>${usd(v)}</dd></div>`)}</dl></div>`;
 }

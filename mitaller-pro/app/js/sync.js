@@ -2,7 +2,7 @@
    cuando hay internet sube lo pendiente y baja lo de los demás. */
 'use strict';
 const SYNCED = ['orders', 'products', 'sales', 'clients', 'movements', 'photos', 'log'];
-const SHARED_CFG = ['name', 'address', 'phone', 'hours', 'warranty', 'rateRef', 'manual', 'template', 'money', 'color', 'logo'];
+const SHARED_CFG = ['name', 'address', 'phone', 'hours', 'warranty', 'rateRef', 'manual', 'template', 'money', 'color', 'logo', 'funds', 'payName'];
 let cloud = null;                 // { id:'sync', code, cursors, creds:{ usuario:{token, pin} }, at }
 let netState = 'ok', syncing = null, soon = 0;
 const connected = () => !!cloud;

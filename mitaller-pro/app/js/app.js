@@ -23,11 +23,12 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.6. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+    <p class="hint">Versión 2.7. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
   if (!isAdmin()) return h`${licSettings()}${common}`;
   return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}
-    <button class="btn wide" data-act="newuser">Agregar usuario</button>
+    <button class="btn wide" data-act="newuser">Agregar trabajador o usuario</button>
+    <h3>Reparto del dinero</h3><button class="box" data-act="funds">${fundsSummary() || 'Todo a ' + fundName('capital')}<small>Apartados donde va lo que no es del trabajador. Toca para cambiar nombres y porcentajes.</small></button>
     <h3>Sincronización</h3>
     ${connected() ? h`<p class="hint">${c && cloud.at ? 'Última vez: ' + dtime(cloud.at) : 'Todavía no se ha sincronizado.'}</p>
       <div class="box code">${cloud.code}<small>Código del taller. Escríbelo en los otros teléfonos y no lo compartas con nadie más.</small></div>
@@ -46,8 +47,7 @@ function viewSettings() {
 }
 
 function shareText(u) {
-  const w = u.weights, t = w[0] + w[1] + w[2], pct = i => w[0] === w[1] && w[1] === w[2] ? '33,33' : String(Math.round(w[i] / t * 1000) / 10).replace('.', ',');
-  return `Gana ${pct(0)}%, gastos ${pct(1)}%, capital ${pct(2)}%${u.sales ? '' : '. Sin parte en ventas'}`;
+  return `Gana ${String(techPct(u)).replace('.', ',')}%${u.sales ? '' : '. Sin parte en ventas'}`;
 }
 async function saveMember(n, f) {
   const cred = cloud.creds[me.id];
@@ -60,23 +60,22 @@ async function saveMember(n, f) {
   await record((userById(n.id) ? 'Guardó el usuario ' : 'Creó el usuario ') + n.name);
   return true;
 }
-/* "Parte del técnico": un tercio, o un porcentaje y el resto mitad gastos, mitad capital */
-function weightsFrom(mode, custom) {
-  if (mode === 'tercio') return [1, 1, 1];
-  const p = mode === 'mitad' ? 50 : Number(String(custom).replace(',', '.'));
-  return p >= 0 && p <= 100 && String(mode === 'mitad' ? 50 : custom).trim() !== '' ? [p, (100 - p) / 2, (100 - p) / 2] : null;
+/* Porcentaje de la ganancia para el trabajador; el resto va a los apartados del taller.
+   Se guarda como [p, resto/2, resto/2] para que los teléfonos con versiones viejas calculen igual. */
+function weightsFrom(v) {
+  const t = String(v == null ? '' : v).trim(), p = Number(t.replace(',', '.'));
+  return t !== '' && p >= 0 && p <= 100 ? [p, (100 - p) / 2, (100 - p) / 2] : null;
 }
-const SHARE_OPTIONS = [['tercio', 'Un tercio (30, 30 y 30)'], ['mitad', 'La mitad (50%)'], ['otro', 'Otro porcentaje']];
+const pctField = (label, name, value) => field(label, name, value, 'inputmode="decimal" autocomplete="off" placeholder="50"');
 const pinField = (label, name) => field(label, name, '', 'type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"');
 const validPin = p => /^\d{4,8}$/.test(p || '');
 
 function userSheet(id) {
-  const u = id ? userById(id) : null, w = u ? u.weights : [50, 25, 25];
-  const mode = w[0] === w[1] && w[1] === w[2] ? 'tercio' : w[0] === 50 && w[1] === 25 ? 'mitad' : 'otro';
+  const u = id ? userById(id) : null;
   sheet(u ? 'Editar usuario' : 'Nuevo usuario', h`${field('Nombre', 'name', u ? u.name : '')}
     ${select('Puede', 'role', [['tecnico', 'Técnico: ve su pago, no el dinero'], ['admin', 'Administrador: ve todo']], u ? u.role : 'tecnico')}
-    <div data-tech>${select('Parte del técnico', 'mode', SHARE_OPTIONS, mode)}${field('Porcentaje, si elegiste otro', 'custom', mode === 'otro' ? w[0] : '', 'inputmode="decimal"')}
-    <p class="hint">Del resto, la mitad va a gastos varios y la mitad a capital.</p>
+    <div data-tech>${pctField('Porcentaje de la ganancia que gana', 'pct', u && u.role === 'tecnico' ? String(techPct(u)).replace('.', ',') : 50)}
+    <p class="hint">El resto va a los apartados del taller: ${fundsSummary() || 'capital'}. Se cambian en Ajustes > Reparto del dinero.</p>
     ${select('¿También gana por vender accesorios?', 'sales', [['si', 'Sí'], ['no', 'No']], u && u.sales ? 'si' : 'no')}</div>
     ${pinField(u ? 'PIN nuevo (vacío para no cambiarlo)' : 'PIN (4 a 8 números)', 'pin')}
     ${u && u.id !== me.id ? select('Acceso', 'active', [['si', 'Activo'], ['no', 'Desactivado']], u.active === false ? 'no' : 'si') : ''}`,
@@ -85,7 +84,7 @@ function userSheet(id) {
       if (!name) return fail(f, 'Falta el nombre.');
       if (S.users.some(x => x.id !== (u && u.id) && x.name.toLowerCase() === name.toLowerCase())) return fail(f, 'Ya hay un usuario con ese nombre.');
       if ((!u || d.pin) && !validPin(d.pin)) return fail(f, 'El PIN lleva de 4 a 8 números.');
-      const weights = weightsFrom(d.mode, d.custom);
+      const weights = weightsFrom(d.pct);
       if (d.role === 'tecnico' && !weights) return fail(f, 'Escribe un porcentaje entre 0 y 100.');
       if (u && u.id === me.id && d.role !== 'admin') return fail(f, 'No puedes quitarte a ti mismo el permiso de administrador.');
       const n = { ...(u || { id: uid() }), name, role: d.role, weights: weights || [1, 1, 1], sales: d.sales === 'si', active: d.active !== 'no' };
@@ -99,7 +98,53 @@ function userSheet(id) {
     });
 }
 
+/* Apartados: nombre y % de cada uno (deben sumar 100). Capital no se borra; los demás se apagan. */
+function fundsSheet(draft) {
+  const list = draft ? draft.list : activeFunds().map(f => ({ ...f }));
+  const row = (f, i) => h`<div class="fundrow"><input type="hidden" name="id${i}" value="${f.id}">
+    <div class="two">${field('Apartado ' + (i + 1), 'name' + i, f.name, 'maxlength="30" autocomplete="off" placeholder="Ej: Ahorro, Local, Socio"')}${pctField('%', 'pct' + i, String(f.pct).replace('.', ','))}</div>
+    ${f.id === 'capital' ? h`<p class="hint">Este no se borra: recibe las pérdidas y los centavos sueltos. Puedes cambiarle el nombre o ponerle 0%.</p>` : h`<label class="check"><input type="checkbox" name="del${i}" ${f.del ? raw('checked') : ''}> Quitar este apartado</label>`}</div>`;
+  sheet('Reparto del dinero', h`<p class="hint">Primero se recupera lo invertido. De la ganancia, cada trabajador se lleva su porcentaje (se pone en su usuario) y <b>el resto</b> se reparte en estos apartados. Deben sumar 100%.</p>
+    ${field('Nombre del pago al trabajador', 'payName', draft ? draft.payName : fundName('sueldo'), 'maxlength="30" autocomplete="off"')}
+    ${list.map(row)}<p class="live" data-sum></p>
+    ${list.length < 8 ? h`<button type="button" class="btn wide" data-addfund>Agregar otro apartado</button>` : ''}
+    <p class="hint">Cuenta para lo que se entregue de ahora en adelante. Lo ya entregado no cambia.</p>`,
+    async (d, f) => {
+      const next = [], seen = new Set();
+      const payName = d.payName.trim().slice(0, 30);
+      if (!payName) return fail(f, 'Ponle nombre al pago del trabajador.');
+      for (let i = 0; i < list.length; i++) {
+        const id = d['id' + i], name = (d['name' + i] || '').trim().slice(0, 30), del = !!d['del' + i] && id !== 'capital';
+        if (del) { const old = allFunds().find(x => x.id === id); if (old) next.push({ ...old, off: true }); continue; }
+        if (!id && !name) continue; // fila nueva vacía
+        const pct = Number(String(d['pct' + i]).replace(',', '.'));
+        if (!name) return fail(f, `Ponle nombre al apartado ${i + 1}.`);
+        if (seen.has(name.toLowerCase()) || name.toLowerCase() === payName.toLowerCase()) return fail(f, `El nombre "${name}" está repetido.`);
+        if (!(pct >= 0 && pct <= 100) || String(d['pct' + i]).trim() === '') return fail(f, `Escribe el % de ${name} (de 0 a 100).`);
+        seen.add(name.toLowerCase());
+        next.push({ id: id || 'a' + uid(), name, pct: Math.round(pct * 100) / 100 });
+      }
+      const total = next.filter(x => !x.off).reduce((a, x) => a + x.pct, 0);
+      if (Math.abs(total - 100) > 0.01) return fail(f, `Los apartados suman ${String(Math.round(total * 100) / 100).replace('.', ',')}%. Deben sumar 100%.`);
+      const off = allFunds().filter(x => x.off && !next.some(y => y.id === x.id));
+      S.cfg.funds = [...next.filter(x => !x.off), ...off, ...next.filter(x => x.off)];
+      S.cfg.payName = payName === FUND_NAME.sueldo ? '' : payName;
+      await saveCfg(); await record('Cambió el reparto: ' + fundsSummary()); render(); toast('Reparto guardado');
+    }, 'Guardar', f => {
+      const sum = () => {
+        let t = 0;
+        for (let i = 0; i < list.length; i++) if (!(f.elements['del' + i] || {}).checked) t += Number(String(f.elements['pct' + i].value).replace(',', '.')) || 0;
+        const ok = Math.abs(t - 100) < 0.01;
+        $('[data-sum]', f).innerHTML = val(h`<span class="${ok ? 'good' : 'bad'}">Suman ${String(Math.round(t * 100) / 100).replace('.', ',')}%${ok ? '' : ' (deben sumar 100%)'}</span>`);
+      };
+      f.addEventListener('input', sum); f.addEventListener('change', sum); sum();
+      const add = $('[data-addfund]', f);
+      if (add) add.onclick = () => fundsSheet({ payName: f.elements.payName.value, list: [...list.map((x, i) => ({ ...x, name: f.elements['name' + i].value, pct: f.elements['pct' + i].value, del: !!(f.elements['del' + i] || {}).checked })), { id: '', name: '', pct: 0 }] });
+    });
+}
+
 const appActions = {
+  funds: () => fundsSheet(),
   rate: () => rateSheet(), csv: () => exportCsv(), license: () => licenseSheet(), account: () => accountSheet(),
   biz() {
     const c = S.cfg;
@@ -280,6 +325,7 @@ function render() {
   const [name, arg] = location.hash.replace(/^#\//, '').split('/');
   if (!me) return;
   const key = ROUTES[name] && (isAdmin() || !['reportes', 'actividad', 'tecnico'].includes(name)) ? name : 'inicio', [title, view, back] = ROUTES[key];
+  applyParts();
   const heading = typeof title === 'function' ? title() : title;
   const main = $('#main'), y = lastHash === location.hash ? window.scrollY : 0;
   lastHash = location.hash;
@@ -338,6 +384,7 @@ document.addEventListener('submit', async e => {
 async function loadState() {
   for (const s of ['orders', 'products', 'sales', 'clients', 'movements', 'users', 'log']) S[s] = await DB.all(s);
   S.cfg = { ...DEFAULT_CFG, ...(await DB.get('kv', 'cfg')) };
+  applyParts();
   cloud = (await DB.get('kv', 'sync')) || null;
   lic = (await DB.get('kv', 'lic')) || null;
 }
@@ -469,20 +516,34 @@ function bizStep() {
 }
 function setup() {
   if (!S.cfg.setupDone) return welcome();
+  const worker = i => h`<div class="worker"><h3>Trabajador ${i + 1}${i ? '' : ', opcional'}</h3>${field('Nombre', 'wn' + i, '', 'autocomplete="off"')}
+    <div class="two">${pinField('PIN', 'wp' + i)}${pctField('% de la ganancia', 'wc' + i, 50)}</div></div>`;
+  let n = 1;
   gate(h`<h2>Crea los usuarios</h2><p class="hint">Cada quien entra con su PIN. Anótalos: el del administrador no se puede recuperar.</p>
-    <h3>Administrador (ve todo)</h3>${field('Nombre', 'an', '', 'placeholder="Tu esposa"')}${pinField('PIN', 'ap')}
-    <h3>Técnico principal (un tercio)</h3>${field('Nombre', 'tn', '', 'placeholder="Tu nombre"')}${pinField('PIN', 'tp')}
-    <h3>Segundo técnico (50%), opcional</h3>${field('Nombre', 'sn', '', 'placeholder="Tu hermano"')}${pinField('PIN', 'sp')}
+    <h3>Administrador (ve todo)</h3>${field('Nombre', 'an', '', 'autocomplete="off"')}${pinField('PIN', 'ap')}
+    <div data-workers>${worker(0)}</div>
+    <button type="button" class="btn wide" data-addworker>Agregar otro trabajador</button>
+    <p class="hint">Lo que no gana el trabajador va a los apartados del taller (${fundsSummary()}). Todo se puede cambiar después en Ajustes, y ahí también puedes agregar más trabajadores.</p>
     <button class="btn primary wide">Crear usuarios</button>${connectLink()}`,
     async (d, f) => {
       const err = m => { $('.err', f).textContent = m; };
-      const people = [[d.an, d.ap, 'admin', [1, 1, 1], false], [d.tn, d.tp, 'tecnico', [1, 1, 1], true]];
-      if (d.sn.trim() || d.sp) people.push([d.sn, d.sp, 'tecnico', [50, 25, 25], false]);
+      const people = [[d.an, d.ap, 'admin', [1, 1, 1], false]];
+      for (let i = 0; i < n; i++) {
+        const name = (d['wn' + i] || '').trim(), pin = d['wp' + i] || '';
+        if (!name && !pin) continue;
+        const w = weightsFrom(d['wc' + i]);
+        if (!w) return err(`Escribe el % del trabajador ${i + 1} (de 0 a 100).`);
+        people.push([name, pin, 'tecnico', w, false]);
+      }
       if (people.some(([n, p]) => !n.trim() || !validPin(p))) return err('Cada usuario necesita nombre y un PIN de 4 a 8 números.');
       if (new Set(people.map(p => p[0].trim().toLowerCase())).size !== people.length) return err('Los nombres no pueden repetirse.');
       for (const [name, pin, role, weights, sales] of people) await save('users', { id: uid(), name: name.trim(), pin: await hashPin(pin), role, weights, sales, active: true });
       await adopt(); signIn();
     });
+  $('[data-addworker]').onclick = () => {
+    const box = document.createElement('div'); box.innerHTML = val(worker(n++));
+    $('[data-workers]').append(box.firstElementChild); $(`[name=wn${n - 1}]`).focus();
+  };
 }
 
 /* Lo anotado antes de existir usuarios pasa a nombre del técnico principal */

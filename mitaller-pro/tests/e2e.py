@@ -29,8 +29,9 @@ async def main():
         url='http://127.0.0.1:8765/index.html'
         await pg.goto(url)
         await welcome_pass(pg)
-        for k,v in [('an','Ana'),('ap','1111'),('tn','Luis'),('tp','2222'),('sn','Pedro'),('sp','3333')]: await pg.fill(f'#lock [name={k}]',v)
-        await pg.click('#lock button')
+        await pg.click('[data-addworker]')
+        for k,v in [('an','Ana'),('ap','1111'),('wn0','Luis'),('wp0','2222'),('wn1','Pedro'),('wp1','3333')]: await pg.fill(f'#lock [name={k}]',v)
+        await pg.click('#lock button.primary')
         async def login(name,pin):
             await pg.select_option('#lock [name=user]',label=name); await pg.fill('#lock [name=pin]',pin); await pg.click('#lock button'); await pg.wait_for_selector('#lock',state='hidden')
         await login('Ana','1111'); await pg.wait_for_selector('text=BCV $ 939,32')
@@ -58,17 +59,17 @@ async def main():
         await pg.click('#nav >> text=Inicio'); await pg.wait_for_selector('.hero'); await shot('1-inicio',True)
         async def funds():
             return await pg.evaluate("Calc.funds(S.orders,S.sales,S.movements,S.cfg.weights)")
-        f=await funds(); assert (f['sueldo'],f['gastos'],f['capital'],f['reposicion'],f['abonos'])==(1000,1000,1000,1500,0), f
+        f=await funds(); assert (f['sueldo'],f['gastos'],f['capital'],f['reposicion'],f['abonos'])==(1500,750,750,1500,0), f
         # venta
         await pg.click('text=Vender accesorio'); await pg.click('[data-act=addcart] >> text=Cargador'); await pg.fill('dialog [name=qty]','2'); await save(); await closed()
         await pg.click('[data-act=checkout]'); await save(); await closed()
-        f=await funds(); assert (f['sueldo'],f['reposicion'])==(1000,2100), f
+        f=await funds(); assert (f['sueldo'],f['reposicion'])==(1500,2100), f
         # retiro y traspaso
         await pg.click('#nav >> text=Dinero'); await pg.click('[data-act=paytech] >> nth=0'); await pg.fill('[name=amount]','100'); await save()
         assert 'Escribe un monto' in await pg.inner_text('dialog .err')
         await pg.fill('[name=amount]','5'); await save(); await closed()
         await pg.click('[data-act=move][data-id=gastos]'); await pg.select_option('[name=type]','traspaso'); await pg.fill('[name=amount]','2'); await save(); await closed()
-        f=await funds(); assert (f['sueldo'],f['gastos'],f['capital']) == (500,1100,1500), f
+        f=await funds(); assert (f['sueldo'],f['gastos'],f['capital']) == (1000,850,1250), f
         await shot('5-dinero',True)
         await pg.click('[data-act=delmove] >> nth=0'); await save(); await closed()
         # entrada de mercancía y borrar registro
@@ -85,7 +86,7 @@ async def main():
         await pg.click('[data-act=regarantia]'); await save(); await pg.wait_for_selector('text=Garantía de la orden')
         await pg.click('[data-act=extra]'); await pg.fill('[name=concept]','Flex'); await pg.fill('[name=cost]','4'); await save(); await closed()
         await pg.select_option('[data-status]','entregado'); await save(); await closed()
-        f=await funds(); assert f['reposicion']==2500 and f['capital']==900 and f['gastos']==1300 and f['sueldo']==500, f
+        f=await funds(); assert f['reposicion']==2500 and f['capital']==650 and f['gastos']==1050 and f['sueldo']==1000, f
         # devuelto con abono
         await pg.click('#nav >> text=Recibir'); await pg.fill('[name=cname]','José Ruiz'); await pg.fill('[name=model]','iPhone 11'); await pg.click('#intake button.wide'); await pg.wait_for_selector('.ticket')
         await pg.click('[data-act=pay]'); await pg.fill('dialog [name=amount]','5'); await save(); await closed()
