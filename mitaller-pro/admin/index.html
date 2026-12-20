@@ -88,14 +88,14 @@ h3{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
 <body>
 <section class="login" id="login" hidden>
   <h1>Panel <span>Mi Taller</span></h1>
-  <p class="hint">Solo para el dueño del producto. Entras con un código que llega a tu correo, sin contraseña.</p>
+  <p class="hint">Solo para el dueño del producto. Entras con un enlace que llega a tu correo, sin contraseña.</p>
   <form id="loginForm" autocomplete="on">
     <label for="email">Correo</label><input id="email" type="email" autocomplete="username" inputmode="email" required>
     <div id="otpBox" hidden>
-      <p class="hint">Te mandamos un código de 6 números a tu correo. Revisa también la carpeta de spam.</p>
-      <label for="otp">Código</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
+      <p class="hint"><b>Te mandamos un correo.</b> Ábrelo en este mismo teléfono y toca <b>Sign in</b>: entras directo. Revisa también spam.</p>
+      <label for="otp">Si en vez de enlace te llegó un código de 6 números, escríbelo aquí</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
     </div>
-    <button class="btn primary wide" type="submit" id="loginBtn">Enviarme el código</button>
+    <button class="btn primary wide" type="submit" id="loginBtn">Enviarme el enlace</button>
     <button class="ghost" type="button" id="otherMail" hidden style="margin-top:10px">Usar otro correo</button>
     <p class="err" id="loginErr" role="alert"></p>
   </form>
@@ -155,7 +155,7 @@ function showLogin() { $('#app').hidden = true; $('#login').hidden = false; otpM
 let otpSent = false;
 function otpMode(on) {
   otpSent = on; $('#otpBox').hidden = !on; $('#otherMail').hidden = !on; $('#email').readOnly = on;
-  $('#loginBtn').textContent = on ? 'Entrar' : 'Enviarme el código'; if (on) $('#otp').focus();
+  $('#loginBtn').textContent = on ? 'Entrar con el código' : 'Enviarme el enlace';
 }
 $('#otherMail').onclick = () => { otpMode(false); $('#otp').value = ''; $('#loginErr').textContent = ''; $('#email').focus(); };
 $('#loginForm').addEventListener('submit', async e => {
@@ -163,7 +163,7 @@ $('#loginForm').addEventListener('submit', async e => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return void ($('#loginErr').textContent = 'Escribe tu correo.');
   b.disabled = true; $('#loginErr').textContent = '';
   try {
-    if (!otpSent) { await authCall('otp', { email, create_user: true }); otpMode(true); }
+    if (!otpSent) { await authCall('otp?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { email, create_user: true }); otpMode(true); }
     else {
       const token = $('#otp').value.replace(/\D/g, '');
       if (token.length < 6) { $('#loginErr').textContent = 'Escribe el código de 6 números.'; return; }
@@ -308,7 +308,15 @@ function drawCodes() {
   const cp = $('#copy'); if (cp) cp.onclick = () => navigator.clipboard.writeText(lastCode.code).then(() => toast('Copiado'), () => toast('Mantén presionado el código para copiarlo'));
 }
 
-ses ? start().catch(() => showLogin()) : showLogin();
+/* Vuelve del enlace del correo: Supabase deja la sesión (o el error) después del # */
+const back = new URLSearchParams(location.hash.slice(1));
+if (back.has('access_token') || back.has('error')) history.replaceState(null, '', location.pathname);
+if (back.has('access_token')) keep({ access_token: back.get('access_token'), refresh_token: back.get('refresh_token'), expires_in: +back.get('expires_in') || 3600 });
+if (ses) start().catch(() => showLogin());
+else {
+  showLogin();
+  if (back.has('error')) $('#loginErr').textContent = back.get('error_code') === 'otp_expired' ? 'Ese enlace ya venció o ya se usó. Pide uno nuevo.' : 'No se pudo entrar con ese enlace. Pide uno nuevo.';
+}
 </script>
 </body>
 </html>

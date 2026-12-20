@@ -29,7 +29,7 @@ def api(route):
     req = route.request; path = req.url.split('.supabase.co')[1]
     b = json.loads(req.post_data or '{}')
     if path.startswith('/auth/v1/otp'):
-        sent.append(b['email']); return route.fulfill(json={})
+        sent.append((b['email'], req.url)); return route.fulfill(json={})
     if path.startswith('/auth/v1/verify'):
         if b.get('token') != CODE or b.get('type') != 'email': return route.fulfill(status=403, json={'error_code': 'otp_expired', 'msg': 'Token has expired or is invalid'})
         who = OWNER if b['email'] == EMAIL else STRANGER
@@ -53,7 +53,7 @@ with sync_playwright() as p:
     pg.fill('#email', 'otro@ejemplo.com'); pg.click('#loginBtn'); pg.wait_for_selector('#otp'); pg.fill('#otp', CODE); pg.click('#loginBtn')
     pg.wait_for_selector('#loginErr:has-text("no es dueño")'); assert pg.locator('#app').is_hidden()
     pg.fill('#email', EMAIL); pg.screenshot(path=OUT / '1-entrar.png'); pg.click('#loginBtn')
-    pg.wait_for_selector('#otp'); assert sent[-1] == EMAIL
+    pg.wait_for_selector('#otp'); assert sent[-1][0] == EMAIL and 'redirect_to=https%3A%2F%2Fpanel.mitaller.test%2F' in sent[-1][1], sent
     pg.fill('#otp', '000000'); pg.click('#loginBtn'); pg.wait_for_selector('#loginErr:has-text("no es correcto")')
     pg.fill('#otp', CODE); pg.screenshot(path=OUT / '1b-codigo.png'); pg.click('#loginBtn')
     pg.wait_for_selector('.card'); assert pg.locator('.card').count() == 6
@@ -89,6 +89,11 @@ with sync_playwright() as p:
     call('tm_register', {'p_shop': 'demo0007', 'p_phone': '573001000007', 'p_name': '<img src=x onerror=alert(1)>Taller'})
     pg.click('[data-tab=talleres]'); pg.click('#reload'); pg.wait_for_selector('text=<img src=x onerror=alert(1)>Taller')
     pg.click('#logout'); pg.wait_for_selector('#loginForm')
+    # entrar con el enlace del correo (Supabase vuelve con la sesión después del #)
+    pg.goto('about:blank'); pg.goto(f'https://panel.mitaller.test/#access_token=t-{OWNER}&refresh_token=r-{OWNER}&expires_in=3600&token_type=bearer&type=magiclink')
+    pg.wait_for_selector('.card'); assert '#' not in pg.url
+    pg.click('#logout'); pg.goto('about:blank'); pg.goto('https://panel.mitaller.test/#error=access_denied&error_code=otp_expired&error_description=x')
+    pg.wait_for_selector('#loginErr:has-text("venció")')
     b.close()
 assert not errors, errors
 print('PANEL NAVEGADOR OK')
