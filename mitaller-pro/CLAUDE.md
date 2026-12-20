@@ -81,7 +81,7 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 **Fase 3 — crecer**
 3.1 Más tipos de taller (relojería, ebanistería, sastrería, mascotas…) y nombre editable en "otro".
 3.2 Métodos de pago por país editables.
-3.3 🟡 (publicado; falta que el dueño entre por primera vez) Panel del dueño del producto: talleres activos, vencimientos, activaciones, regalos y de por vida (`admin/index.html`).
+3.3 ✅ Panel del dueño del producto: talleres activos, vencimientos, activaciones, regalos y de por vida (`admin/index.html`).
 3.4 Página de venta + flyers (los flyers los hace el dueño en el chat de Claude).
 
 ## Reglas
