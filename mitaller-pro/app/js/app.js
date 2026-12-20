@@ -397,7 +397,7 @@ function welcome() {
   const f = gate(h`<h2>${back ? 'Hola de nuevo' : 'Bienvenido'}</h2>
     ${back ? h`<p class="hint">Entraste con <b>${lic.email}</b> y sigues con tu misma licencia. Tus órdenes estaban solo en el otro teléfono; para no perderlas otra vez, sube tu taller a la nube en Ajustes.</p>` : ''}
     <p class="hint">Elige tu tipo de taller. La app se ajusta a tu trabajo y lo puedes cambiar después.</p>
-    <div class="kinds">${Object.entries(TALLERES).map(([k, t]) => h`<label class="kind"><input type="radio" name="kind" value="${k}" ${k === S.cfg.template && back ? raw('checked') : ''}><span>${icon(t.icon)}<b>${t.label}</b><small>${t.hint}</small></span></label>`)}</div>
+    <div class="kinds">${Object.entries(TALLERES).map(([k, t]) => h`<label class="kind"><input type="radio" name="kind" value="${k}"><span>${icon(t.icon)}<b>${t.label}</b><small>${t.hint}</small></span></label>`)}</div>
     <button class="btn primary wide">Continuar</button>
     ${back ? '' : h`<button type="button" class="btn wide" data-login>Ya tengo cuenta: entrar</button>`}${connectLink()}`,
     async (d, f) => {
