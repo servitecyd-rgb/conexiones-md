@@ -28,7 +28,7 @@ async function touchLic() {
 async function applyLicense(l) {
   if (!l) return false;
   const before = JSON.stringify(licState());
-  lic = { ...(lic || { id: 'lic' }), shop: l.shop, ends: l.ends, paid: !!l.paid, trial: l.trial !== false, tries: l.tries, seen: l.now, checked: Date.now() };
+  lic = { ...(lic || { id: 'lic' }), shop: l.shop, ends: l.ends, paid: !!l.paid, trial: l.trial !== false, lifetime: !!l.lifetime, tries: l.tries, seen: l.now, checked: Date.now() };
   await saveLic();
   return before !== JSON.stringify(licState());
 }
@@ -52,11 +52,13 @@ function licenseSheet() {
   const st = licState(), locked = lic && lic.tries === 0;
   const intro = st.state === 'vencida'
     ? h`<p><b>${endedText()}</b> Tus datos siguen guardados: puedes verlos, compartir recibos y guardar respaldos. Para volver a anotar, activa la app.</p>`
+    : st.lifetime ? h`<p><b>Licencia de por vida.</b> No tienes que renovar.</p>`
     : st.state === 'activa' ? h`<p><b>Activa hasta el ${dt(lic.ends)}</b> (${st.days === 1 ? 'queda 1 día' : `quedan ${st.days} días`}). Si renuevas antes, los días nuevos se suman al final.</p>`
     : h`<p>${daysText(st.days)} de prueba gratis. Si activas ahora no pierdes esos días: se suman.</p>`;
   const plans = h`<div class="plans">${PLANS.map(p => h`<a class="plan" href="${buyLink(p)}" target="_blank" rel="noopener"><b>${p.name}</b><span>${p.price}</span>${p.note ? h`<small>${p.note}</small>` : ''}<em>${icon('chat')} Comprar</em></a>`)}</div>
     <p class="hint">Toca un plan para pedir tu código por WhatsApp. Cada código sirve para un solo taller.</p>`;
   const title = st.state === 'activa' ? 'Tu licencia' : 'Activar la app';
+  if (st.lifetime) return sheet(title, intro, null, '');
   if (!isAdmin()) return sheet(title, h`${intro}<p class="hint">Pídele al administrador del taller que ${st.state === 'activa' ? 'la renueve' : 'la active'}.</p>`, null, '');
   if (locked) return sheet(title, h`${intro}<p class="alert vencida">Se bloquearon los códigos de este taller por 5 intentos fallidos.</p>
     <a class="btn primary wide" href="${helpLink()}" target="_blank" rel="noopener">${icon('chat')} Escríbenos para desbloquearlo</a>`, null, '');
@@ -76,7 +78,7 @@ function licenseSheet() {
         const left = lic.tries === 1 ? 'Te queda 1 intento.' : `Te quedan ${lic.tries} intentos.`;
         return fail(f, { codigo: 'Ese código no existe. Revisa que esté bien escrito. ' + left, usado: 'Ese código ya lo usó otro taller. ' + left, repetido: 'Ese código ya está aplicado en tu taller.' }[r.error] || 'No se pudo activar.');
       }
-      await record(`${st.state === 'activa' ? 'Renovó' : 'Activó'} la app: ${r.days === 365 ? 'un año' : 'un mes'}`);
+      await record(`${st.state === 'activa' ? 'Renovó' : 'Activó'} la app: ${Calc.period(r.days)}`);
       render(); toast(`¡Listo! Activa hasta el ${dt(lic.ends)}`);
       if (connected()) setTimeout(syncNow, 50); // sube lo que estaba esperando
     }, st.state === 'activa' ? 'Renovar' : 'Activar');
@@ -93,6 +95,7 @@ function licBanner(route) {
 }
 function licSettings() {
   const st = licState();
+  if (st.lifetime) return h`<h3>Licencia</h3><button class="box" data-act="license">De por vida<small>No tienes que renovar. Número del taller: ${lic.shop}</small></button>`;
   const text = st.state === 'activa' ? `Activa hasta el ${dt(lic.ends)}` : st.state === 'vencida' ? endedText() : daysText(st.days) + ' de prueba gratis';
   const sub = st.state === 'activa' ? `Plan pagado. Quedan ${st.days} días` : 'Mensual 10 US$, anual 70 US$. Toca para activar';
   return h`<h3>Licencia</h3><button class="box" data-act="license">${text}<small>${sub}${lic ? '. Número del taller: ' + lic.shop : ''}</small></button>`;

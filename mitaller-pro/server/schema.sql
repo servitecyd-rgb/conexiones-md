@@ -11,11 +11,20 @@ create table app.licenses (shop_id text primary key, phone text not null, name t
   trial_started_at timestamptz not null default now(),
   paid_until timestamptz,                           -- hasta cuándo está pagado (cada código suma 30 o 365 días)
   code_fails int not null default 0,                -- intentos de código fallidos seguidos; a los 5 se bloquea
+  lifetime boolean not null default false,          -- de por vida (lo da y lo quita el dueño desde el panel)
   created_at timestamptz not null default now());
 create index licenses_phone on app.licenses (phone);
 -- Códigos de activación que genera el dueño del producto. Se guardan cifrados; cada uno sirve para un solo taller.
-create table app.activation_codes (code_hash text primary key, days int not null check (days in (30, 365)), note text not null default '',
+-- kind: 'venta' (lo pagó) o 'regalo' (concurso, promoción); así el panel distingue quién paga.
+create table app.activation_codes (code_hash text primary key, days int not null check (days in (15, 30, 180, 365)), note text not null default '',
+  kind text not null default 'venta' check (kind in ('venta', 'regalo')),
   created_at timestamptz not null default now(), used_at timestamptz, used_by text);
+-- Dueños del producto: los únicos que entran al panel. Se identifican por su usuario de Supabase Auth (no por correo).
+create table app.owners (user_id uuid primary key, note text not null default '', created_at timestamptz not null default now());
+-- Historial de cada taller: códigos usados, regalos, de por vida puesto y quitado
+create table app.license_log (n bigserial primary key, shop_id text not null, action text not null, days int, kind text, note text not null default '',
+  at timestamptz not null default now());
+create index license_log_shop on app.license_log (shop_id, n);
 create table app.teams (id bigint generated always as identity primary key,
   code_hash text not null unique,                   -- sha256 del código del taller (el código no se guarda)
   shop_id text not null unique references app.licenses (shop_id),
@@ -44,6 +53,8 @@ alter table app.records enable row level security;
 alter table app.history enable row level security;
 alter table app.licenses enable row level security;
 alter table app.activation_codes enable row level security;
+alter table app.owners enable row level security;
+alter table app.license_log enable row level security;
 
 create function app.keep_history() returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -72,12 +83,13 @@ begin
   for i in 0..11 loop s := s || substr(a, (get_byte(b, i) % 32) + 1, 1); end loop;
   return s;
 end $$;
-/* Solo el dueño del producto: código mensual (30) o anual (365). Devuelve el código una sola vez. */
-create function app.new_activation_code(p_days int, p_note text default '') returns text language plpgsql volatile set search_path = '' as $$
+/* Solo el dueño del producto: código de 15, 30, 180 o 365 días, de venta o de regalo. Devuelve el código una sola vez. */
+create function app.new_activation_code(p_days int, p_note text default '', p_kind text default 'venta') returns text language plpgsql volatile set search_path = '' as $$
 declare s text := app.random_code();
 begin
-  if p_days not in (30, 365) then raise exception 'Los códigos son de 30 o 365 días'; end if;
-  insert into app.activation_codes (code_hash, days, note) values (app.code_digest(s), p_days, coalesce(p_note, ''));
+  if p_days not in (15, 30, 180, 365) then raise exception 'Los códigos son de 15, 30, 180 o 365 días'; end if;
+  if p_kind not in ('venta', 'regalo') then raise exception 'El código es de venta o de regalo'; end if;
+  insert into app.activation_codes (code_hash, days, note, kind) values (app.code_digest(s), p_days, coalesce(p_note, ''), p_kind);
   return 'MT-' || substr(s, 1, 4) || '-' || substr(s, 5, 4) || '-' || substr(s, 9, 4);
 end $$;
 -- Si un taller se bloqueó por intentos fallidos y el dueño comprueba que es legítimo
@@ -90,14 +102,20 @@ $$;
 create function app.trial_end(l app.licenses) returns timestamptz language sql stable set search_path = '' as $$
   select l.trial_started_at + case when l.trial then interval '15 days' else interval '0' end;
 $$;
-create function app.license_end(l app.licenses) returns timestamptz language sql stable set search_path = '' as $$
+-- Fin de lo pagado o regalado, sin contar "de por vida": si se le quita, vuelve a esta fecha.
+create function app.base_end(l app.licenses) returns timestamptz language sql stable set search_path = '' as $$
   select greatest(app.trial_end(l), coalesce(l.paid_until, '-infinity'));
+$$;
+create function app.license_end(l app.licenses) returns timestamptz language sql stable set search_path = '' as $$
+  select case when l.lifetime then 'infinity'::timestamptz else app.base_end(l) end;
 $$;
 /* Todo con la hora del servidor. El teléfono nunca manda su hora. */
 create function app.license_json(p_shop text) returns jsonb language sql stable set search_path = '' as $$
   select case when l.shop_id is null then null else jsonb_build_object('shop', l.shop_id, 'trial', l.trial,
-    'paid', l.paid_until is not null, 'ends', app.ms(app.license_end(l)), 'now', app.ms(now()), 'tries', greatest(0, 5 - l.code_fails),
-    'status', case when now() >= app.license_end(l) then 'vencida' when l.paid_until > now() then 'activa' else 'prueba' end) end
+    'paid', l.paid_until is not null or l.lifetime, 'lifetime', l.lifetime,
+    'ends', case when l.lifetime then 253402300799000 else app.ms(app.license_end(l)) end, -- de por vida: año 9999
+    'now', app.ms(now()), 'tries', greatest(0, 5 - l.code_fails),
+    'status', case when l.lifetime or l.paid_until > now() then 'activa' when now() >= app.license_end(l) then 'vencida' else 'prueba' end) end
   from (select 1) d left join app.licenses l on l.shop_id = p_shop;
 $$;
 -- Se puede anotar mientras no venza. Un taller anterior a la prueba (sin shop_id) no se limita.
@@ -150,7 +168,8 @@ begin
     return jsonb_build_object('ok', false, 'error', case when l.code_fails + 1 >= 5 then 'bloqueado' else err end, 'license', app.license_json(p_shop));
   end if;
   update app.activation_codes set used_at = now(), used_by = p_shop where code_hash = v_hash;
-  update app.licenses set paid_until = greatest(now(), app.license_end(l)) + make_interval(days => c.days), code_fails = 0 where shop_id = p_shop;
+  update app.licenses set paid_until = greatest(now(), app.base_end(l)) + make_interval(days => c.days), code_fails = 0 where shop_id = p_shop;
+  insert into app.license_log (shop_id, action, days, kind, note) values (p_shop, 'codigo', c.days, c.kind, c.note);
   return jsonb_build_object('ok', true, 'days', c.days, 'license', app.license_json(p_shop));
 end $$;
 
@@ -340,13 +359,101 @@ begin
   return jsonb_build_object('ok', true, 'members', app.members_json(me.team_id));
 end $$;
 
+/* ---- Panel del dueño del producto ----
+   Entra con su usuario de Supabase Auth (correo y contraseña). Cada función revisa que ese usuario esté en app.owners. */
+create function app.is_owner() returns boolean language sql stable set search_path = '' as $$
+  select coalesce(current_setting('request.jwt.claims', true), '') <> ''
+    and current_setting('request.jwt.claims', true)::jsonb->>'role' = 'authenticated'
+    and exists (select 1 from app.owners o where o.user_id::text = current_setting('request.jwt.claims', true)::jsonb->>'sub');
+$$;
+create function app.owner_row(l app.licenses) returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object('shop', l.shop_id, 'name', l.name, 'phone', l.phone, 'created', app.ms(l.created_at),
+    'trial', l.trial, 'lifetime', l.lifetime, 'paid_until', app.ms(l.paid_until),
+    'ends', case when l.lifetime then null else app.ms(app.license_end(l)) end,
+    'status', case when l.lifetime then 'vida' when now() >= app.license_end(l) then 'vencida' when l.paid_until > now() then 'activa' else 'prueba' end,
+    'blocked', l.code_fails >= 5,
+    'team', exists (select 1 from app.teams t where t.shop_id = l.shop_id),
+    'members', (select count(*) from app.members m join app.teams t on t.id = m.team_id where t.shop_id = l.shop_id and m.active),
+    'last_sync', (select app.ms(max(r.updated_at)) from app.records r join app.teams t on t.id = r.team_id where t.shop_id = l.shop_id),
+    'last', (select jsonb_build_object('action', g.action, 'days', g.days, 'kind', g.kind, 'note', g.note, 'at', app.ms(g.at))
+             from app.license_log g where g.shop_id = l.shop_id and g.action in ('codigo', 'regalo') order by g.n desc limit 1));
+$$;
+create function public.tm_admin_list() returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  return jsonb_build_object('ok', true, 'now', app.ms(now()),
+    'shops', (select coalesce(jsonb_agg(app.owner_row(l) order by l.created_at desc), '[]') from app.licenses l));
+end $$;
+create function public.tm_admin_shop(p_shop text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare l app.licenses;
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  select * into l from app.licenses where shop_id = p_shop;
+  if l.shop_id is null then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  return jsonb_build_object('ok', true, 'shop', app.owner_row(l),
+    'log', (select coalesce(jsonb_agg(jsonb_build_object('action', g.action, 'days', g.days, 'kind', g.kind, 'note', g.note, 'at', app.ms(g.at)) order by g.n desc), '[]')
+            from app.license_log g where g.shop_id = p_shop));
+end $$;
+/* Regala días (15, 30, 180 o 365). Se suman al final de lo que ya tenía, igual que un código. */
+create function public.tm_admin_gift(p_shop text, p_days int, p_note text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
+declare l app.licenses;
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  if p_days not in (15, 30, 180, 365) then return jsonb_build_object('ok', false, 'error', 'dias'); end if;
+  select * into l from app.licenses where shop_id = p_shop for update;
+  if l.shop_id is null then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  update app.licenses set paid_until = greatest(now(), app.base_end(l)) + make_interval(days => p_days) where shop_id = p_shop;
+  insert into app.license_log (shop_id, action, days, kind, note) values (p_shop, 'regalo', p_days, 'regalo', left(coalesce(p_note, ''), 200));
+  return public.tm_admin_shop(p_shop);
+end $$;
+/* De por vida: se da y se quita. Al quitarlo, vuelve a lo que tenía pagado o regalado (o queda vencido). */
+create function public.tm_admin_lifetime(p_shop text, p_on boolean, p_note text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  update app.licenses set lifetime = p_on where shop_id = p_shop;
+  if not found then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  insert into app.license_log (shop_id, action, note) values (p_shop, case when p_on then 'vida' else 'quitar_vida' end, left(coalesce(p_note, ''), 200));
+  return public.tm_admin_shop(p_shop);
+end $$;
+create function public.tm_admin_unblock(p_shop text) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  perform app.unblock_codes(p_shop);
+  insert into app.license_log (shop_id, action) values (p_shop, 'desbloqueo');
+  return public.tm_admin_shop(p_shop);
+end $$;
+create function public.tm_admin_new_code(p_days int, p_kind text default 'venta', p_note text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  if p_days not in (15, 30, 180, 365) or p_kind not in ('venta', 'regalo') then return jsonb_build_object('ok', false, 'error', 'datos'); end if;
+  return jsonb_build_object('ok', true, 'code', app.new_activation_code(p_days, left(coalesce(p_note, ''), 200), p_kind));
+end $$;
+create function public.tm_admin_codes() returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  return jsonb_build_object('ok', true, 'codes', (select coalesce(jsonb_agg(x.j order by x.created_at desc), '[]') from (
+    select c.created_at, jsonb_build_object('days', c.days, 'kind', c.kind, 'note', c.note, 'created', app.ms(c.created_at), 'used_at', app.ms(c.used_at),
+      'used_by', c.used_by, 'shop_name', (select l.name from app.licenses l where l.shop_id = c.used_by)) j
+    from app.activation_codes c order by c.created_at desc limit 300) x));
+end $$;
+
 -- Solo las funciones tm_* se pueden llamar desde la app (rol anon). En Supabase también se quitan a "authenticated".
 revoke execute on all functions in schema public from public;
+-- Doble candado: las funciones internas tampoco se pueden ejecutar desde afuera (además de no tener acceso al esquema app)
+revoke execute on all functions in schema app from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
     execute 'revoke execute on all functions in schema public from authenticated';
+    execute 'revoke execute on all functions in schema app from anon, authenticated';
   end if;
 end $$;
 grant execute on function public.tm_register(text, text, text), public.tm_license(text), public.tm_activate(text, text),
   public.tm_create_team(text, jsonb), public.tm_connect(text), public.tm_login(text, text, text), public.tm_new_code(text),
   public.tm_sync(text, jsonb, bigint), public.tm_photo(text, text), public.tm_save_member(text, jsonb) to anon;
+-- El panel: solo usuarios con sesión iniciada (y cada función revisa que sea dueño). La app (anon) no las puede llamar.
+grant execute on function public.tm_admin_list(), public.tm_admin_shop(text), public.tm_admin_gift(text, int, text),
+  public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_new_code(int, text, text),
+  public.tm_admin_codes() to authenticated;
+revoke execute on function public.tm_admin_list(), public.tm_admin_shop(text), public.tm_admin_gift(text, int, text),
+  public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_new_code(int, text, text),
+  public.tm_admin_codes() from anon;

@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Panel · Mi Taller</title>
+<!-- Panel del dueño del producto. No va dentro del APK. Entra con el usuario de Supabase Auth que esté en app.owners.
+     La clave de abajo es la publishable (pública a propósito); el panel solo funciona con sesión de dueño. -->
+<style>
+:root{color-scheme:dark;--bg:#0a0e14;--panel:#131a25;--line:#263143;--text:#eef2f8;--mute:#93a0b4;--orange:#ff7a1a;--cyan:#38d3ff;--good:#4ade80;--bad:#ff6b6b;--gold:#facc15;--violet:#c084fc}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 14px 0}
+.top{display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto}
+.top h1{flex:1;font-size:19px}
+.top h1 span{color:var(--orange)}
+.tabs{display:flex;gap:4px;max-width:760px;margin:10px auto 0}
+.tabs button{padding:10px 14px;color:var(--mute);border-bottom:2px solid transparent;font-weight:600}
+.tabs button[aria-selected=true]{color:var(--text);border-color:var(--orange)}
+main{max-width:760px;margin:0 auto;padding:14px 14px 60px}
+.ghost{color:var(--mute);font-size:14px;padding:8px 10px;border-radius:10px;border:1px solid var(--line)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:600;text-decoration:none}
+.btn.primary{background:var(--orange);border-color:var(--orange);color:#1a0d00}
+.btn.danger{color:var(--bad);border-color:#5a2a2a}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.5;cursor:default}
+input,select,textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+label{display:block;font-size:14px;color:var(--mute);margin:14px 0 6px}
+.hint{color:var(--mute);font-size:14px;margin:8px 0}
+.err{color:var(--bad);font-size:14px;margin-top:10px;min-height:20px}
+/* login */
+.login{max-width:380px;margin:12vh auto 0;padding:0 18px}
+.login h1{font-size:26px;margin-bottom:4px}.login h1 span{color:var(--orange)}
+.login .btn{margin-top:20px}
+/* resumen */
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media (min-width:700px){.chips{grid-template-columns:repeat(6,1fr)}}
+.chip{display:flex;flex-direction:column;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--panel);border:1px solid var(--line);text-align:left}
+.chip b{font-size:22px;font-variant-numeric:tabular-nums}
+.chip small{color:var(--mute);font-size:13px}
+.chip[aria-pressed=true]{border-color:var(--c,var(--orange));box-shadow:inset 0 0 0 1px var(--c,var(--orange))}
+.search{margin:14px 0}
+/* tarjetas */
+.list{display:grid;gap:10px}
+.card{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card .row{display:flex;align-items:center;gap:10px}
+.card h2{flex:1;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card p{color:var(--mute);font-size:14px;margin-top:4px}
+.pill{flex:none;font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;color:var(--c);border:1px solid var(--c);white-space:nowrap}
+.s-pagando{--c:var(--good)}.s-prueba{--c:var(--cyan)}.s-regalo{--c:var(--violet)}.s-vida{--c:var(--gold)}.s-vencida{--c:var(--bad)}
+.empty{text-align:center;color:var(--mute);padding:40px 10px}
+/* detalle */
+dialog{margin:auto auto 0;width:100%;max-width:560px;max-height:92vh;border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;background:var(--bg);color:var(--text);padding:0}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+@media (min-width:700px){dialog{margin:auto;border-radius:20px;border-bottom:1px solid var(--line)}}
+.sheet{padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+.sheet .head{display:flex;align-items:flex-start;gap:10px}
+.sheet .head h2{flex:1;font-size:21px;line-height:1.2}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0;font-size:15px}
+.facts dt{color:var(--mute)}
+.facts dd{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+h3{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grid4 .btn{flex-direction:column;padding:12px 4px;gap:0;font-size:15px}
+.grid4 .btn small{font-weight:400;color:var(--mute);font-size:12px}
+.stack{display:grid;gap:8px}
+.log{list-style:none;font-size:14px}
+.log li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.log li span{flex:1}.log li time{color:var(--mute);white-space:nowrap}
+/* códigos */
+.newcode{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg.two{grid-template-columns:1fr 1fr}
+.seg button{padding:10px 4px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:15px}
+.seg button[aria-pressed=true]{border-color:var(--orange);color:var(--orange)}
+.codebox{margin-top:14px;padding:16px;border-radius:14px;border:1px dashed var(--orange);text-align:center}
+.codebox b{display:block;font-size:24px;letter-spacing:1px;font-variant-numeric:tabular-nums;margin:6px 0 12px;user-select:all}
+.codebox .stack{grid-template-columns:1fr 1fr}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:50}
+</style>
+</head>
+<body>
+<section class="login" id="login" hidden>
+  <h1>Panel <span>Mi Taller</span></h1>
+  <p class="hint">Solo para el dueño del producto.</p>
+  <form id="loginForm" autocomplete="on">
+    <label for="email">Correo</label><input id="email" type="email" autocomplete="username" required>
+    <label for="pass">Contraseña</label><input id="pass" type="password" autocomplete="current-password" required>
+    <button class="btn primary wide" type="submit">Entrar</button>
+    <p class="err" id="loginErr" role="alert"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header>
+    <div class="top"><h1>Panel <span>Mi Taller</span></h1><button class="ghost" id="reload" title="Actualizar">Actualizar</button><button class="ghost" id="logout">Salir</button></div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="talleres">Talleres</button>
+      <button role="tab" aria-selected="false" data-tab="codigos">Códigos</button>
+    </nav>
+  </header>
+  <main id="main"></main>
+</div>
+<dialog id="dlg"></dialog>
+
+<script>
+'use strict';
+const CLOUD = { url: 'https://gdbpenudhqzubfhilicl.supabase.co', key: 'sb_publishable_ick50kitN5b2_5sTqHXUkA_TJzFI6Vo' };
+const SALES_WA = '573242740776';
+const DAY = 864e5;
+const $ = s => document.querySelector(s);
+// Todo texto que viene de los talleres pasa por aquí (nombres escritos por los clientes)
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmtDate = ms => ms ? new Date(ms).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const fmtAgo = ms => { if (!ms) return 'nunca'; const d = Math.floor((Date.now() - ms) / DAY); return d <= 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`; };
+const period = d => ({ 15: '15 días', 30: '1 mes', 180: '6 meses', 365: '1 año' })[d] || `${d} días`;
+const phoneFmt = p => p && p.startsWith('57') && p.length === 12 ? `+57 ${p.slice(2, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : '+' + p;
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
+
+/* ---- sesión (Supabase Auth con correo y contraseña) ---- */
+let ses = JSON.parse(localStorage.getItem('panel.ses') || 'null');
+async function auth(grant, body) {
+  const r = await fetch(`${CLOUD.url}/auth/v1/token?grant_type=${grant}`, { method: 'POST', headers: { apikey: CLOUD.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error_description || j.msg || 'error'), { status: r.status });
+  ses = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in || 3600) * 1000 - 60e3 };
+  localStorage.setItem('panel.ses', JSON.stringify(ses));
+}
+function logout() { ses = null; localStorage.removeItem('panel.ses'); showLogin(); }
+async function rpc(fn, args = {}) {
+  if (!ses) throw new Error('sesion');
+  if (Date.now() > ses.until) { try { await auth('refresh_token', { refresh_token: ses.refresh }); } catch (e) { logout(); throw e; } }
+  const r = await fetch(`${CLOUD.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: CLOUD.key, Authorization: `Bearer ${ses.access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  if (r.status === 401) { logout(); throw new Error('sesion'); }
+  const j = await r.json();
+  if (j && j.ok === false && j.error === 'permiso') { logout(); $('#loginErr').textContent = 'Ese usuario no es dueño del panel.'; throw new Error('permiso'); }
+  return j;
+}
+function showLogin() { $('#app').hidden = true; $('#login').hidden = false; $('#email').focus(); }
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; $('#loginErr').textContent = '';
+  try { await auth('password', { email: $('#email').value.trim(), password: $('#pass').value }); $('#pass').value = ''; await start(); }
+  catch (err) { $('#loginErr').textContent = err.status === 400 ? 'Correo o contraseña incorrectos.' : err.message === 'permiso' ? 'Ese usuario no es dueño del panel.' : 'No hay conexión. Intenta de nuevo.'; }
+  finally { b.disabled = false; }
+});
+$('#logout').onclick = logout;
+
+/* ---- estado ---- */
+let shops = [], codes = [], tab = 'talleres', filter = 'todos', q = '';
+const newCode = { days: 30, kind: 'venta' };
+let lastCode = null;
+// Qué es cada taller para el dueño: pagando (último código de venta), regalo, de por vida, en prueba, vencido
+const cat = s => s.status === 'vida' ? 'vida' : s.status === 'vencida' ? 'vencida' : s.status === 'prueba' ? 'prueba' : s.last && s.last.kind === 'regalo' ? 'regalo' : 'pagando';
+const CATS = [['todos', 'Todos'], ['pagando', 'Pagando'], ['prueba', 'En prueba'], ['regalo', 'Regalo'], ['vida', 'De por vida'], ['vencida', 'Vencidos']];
+const LABEL = { pagando: 'Pagando', prueba: 'En prueba', regalo: 'Regalo', vida: 'De por vida', vencida: 'Vencido' };
+const daysLeft = s => s.ends ? Math.max(0, Math.ceil((s.ends - Date.now()) / DAY)) : 0;
+function statusLine(s) {
+  const c = cat(s);
+  if (c === 'vida') return 'No vence';
+  if (c === 'vencida') return `Venció el ${fmtDate(s.ends)}${s.trial ? '' : ' · ese WhatsApp ya había usado su prueba'}`;
+  const d = daysLeft(s);
+  return `Hasta el ${fmtDate(s.ends)} · ${d === 1 ? 'queda 1 día' : `quedan ${d} días`}`;
+}
+
+async function start() {
+  $('#login').hidden = true; $('#app').hidden = false;
+  await load();
+}
+async function load() {
+  const [a, b] = await Promise.all([rpc('tm_admin_list'), rpc('tm_admin_codes')]);
+  shops = a.shops || []; codes = b.codes || []; draw();
+}
+$('#reload').onclick = () => load().then(() => toast('Actualizado'));
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  tab = b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b)); draw();
+});
+
+function draw() { tab === 'talleres' ? drawShops() : drawCodes(); }
+function drawShops() {
+  const count = k => k === 'todos' ? shops.length : shops.filter(s => cat(s) === k).length;
+  const needle = q.toLowerCase().replace(/\s+/g, '');
+  const list = shops.filter(s => (filter === 'todos' || cat(s) === filter) &&
+    (!needle || (s.name + s.phone + s.shop).toLowerCase().replace(/\s+/g, '').includes(needle)));
+  $('#main').innerHTML = `
+    <div class="chips">${CATS.map(([k, t]) => `<button class="chip s-${k}" aria-pressed="${filter === k}" data-filter="${k}"><b>${count(k)}</b><small>${t}</small></button>`).join('')}</div>
+    <input class="search" type="search" placeholder="Buscar por nombre, WhatsApp o número" value="${esc(q)}" id="q">
+    <div class="list">${list.length ? list.map(s => `
+      <button class="card" data-shop="${esc(s.shop)}">
+        <div class="row"><h2>${esc(s.name || 'Sin nombre')}</h2><span class="pill s-${cat(s)}">${LABEL[cat(s)]}</span></div>
+        <p>${statusLine(s)}</p>
+        <p>${phoneFmt(s.phone)} · creado ${fmtDate(s.created)}${s.team ? ` · ${s.members} usuario${s.members === 1 ? '' : 's'} en la nube` : ''}${s.blocked ? ' · <b style="color:var(--bad)">códigos bloqueados</b>' : ''}</p>
+      </button>`).join('') : `<p class="empty">${shops.length ? 'Ningún taller con ese filtro.' : 'Todavía no hay talleres registrados.'}</p>`}</div>`;
+  document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { filter = b.dataset.filter; drawShops(); });
+  document.querySelectorAll('[data-shop]').forEach(b => b.onclick = () => openShop(b.dataset.shop));
+  const inp = $('#q'); inp.oninput = () => { q = inp.value; const pos = inp.selectionStart; drawShops(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+}
+
+const ACTION = { codigo: g => `Código de ${g.kind === 'regalo' ? 'regalo' : 'venta'}: ${period(g.days)}`, regalo: g => `Regalo: ${period(g.days)}`, vida: () => 'Le diste de por vida', quitar_vida: () => 'Le quitaste de por vida', desbloqueo: () => 'Desbloqueaste sus códigos' };
+async function openShop(id) {
+  const r = await rpc('tm_admin_shop', { p_shop: id }); if (!r.ok) return toast('No se encontró el taller');
+  const s = r.shop, c = cat(s), dlg = $('#dlg');
+  const wa = `https://wa.me/${s.phone}?text=${encodeURIComponent(`Hola, te escribo de Mi Taller por tu taller ${s.name}.`)}`;
+  dlg.innerHTML = `<div class="sheet">
+    <div class="head"><h2>${esc(s.name || 'Sin nombre')}</h2><span class="pill s-${c}">${LABEL[c]}</span><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
+    <dl class="facts">
+      <dt>Licencia</dt><dd>${statusLine(s)}</dd>
+      <dt>WhatsApp</dt><dd><a href="${wa}" target="_blank" rel="noopener">${phoneFmt(s.phone)}</a></dd>
+      <dt>Número del taller</dt><dd>${esc(s.shop)}</dd>
+      <dt>Creado</dt><dd>${fmtDate(s.created)}</dd>
+      <dt>En la nube</dt><dd>${s.team ? `Sí, ${s.members} usuario${s.members === 1 ? '' : 's'} · último cambio ${fmtAgo(s.last_sync)}` : 'No (trabaja solo en su teléfono)'}</dd>
+    </dl>
+    <h3>Regalar tiempo</h3>
+    <input id="note" placeholder="Motivo (opcional): concurso, promoción…" maxlength="200">
+    <div class="grid4" style="margin-top:8px">${[15, 30, 180, 365].map(d => `<button class="btn" data-gift="${d}">${period(d)}<small>+${d} días</small></button>`).join('')}</div>
+    <p class="hint">Se suman al final de lo que ya tiene.</p>
+    <h3>De por vida</h3>
+    ${s.lifetime ? `<button class="btn danger wide" data-life="0">Quitar de por vida</button><p class="hint">Vuelve a lo que tenía pagado o regalado; si ya pasó, queda vencido. Sus datos no se borran.</p>`
+                 : `<button class="btn wide" data-life="1">Dar licencia de por vida</button><p class="hint">Para quienes trabajan contigo. Se la puedes quitar cuando quieras.</p>`}
+    ${s.blocked ? `<h3>Códigos bloqueados</h3><button class="btn wide" data-unblock>Desbloquear (falló 5 códigos)</button>` : ''}
+    <h3>Historial</h3>
+    ${r.log.length ? `<ul class="log">${r.log.map(g => `<li><span>${ACTION[g.action] ? ACTION[g.action](g) : esc(g.action)}${g.note ? ` · ${esc(g.note)}` : ''}</span><time>${fmtDate(g.at)}</time></li>`).join('')}</ul>` : '<p class="hint">Sin movimientos todavía.</p>'}
+  </div>`;
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('[data-close]').onclick = () => dlg.close();
+  const done = async (res, msg) => { if (!res.ok) return toast('No se pudo'); toast(msg); await load(); openShop(id); };
+  dlg.querySelectorAll('[data-gift]').forEach(b => b.onclick = async () => {
+    const d = +b.dataset.gift; if (!confirm(`¿Regalar ${period(d)} a ${s.name}?`)) return;
+    done(await rpc('tm_admin_gift', { p_shop: id, p_days: d, p_note: $('#note').value.trim() }), `Listo: ${period(d)} de regalo`);
+  });
+  dlg.querySelectorAll('[data-life]').forEach(b => b.onclick = async () => {
+    const on = b.dataset.life === '1';
+    if (!confirm(on ? `¿Dar licencia de por vida a ${s.name}?` : `¿Quitar la licencia de por vida a ${s.name}?`)) return;
+    done(await rpc('tm_admin_lifetime', { p_shop: id, p_on: on, p_note: $('#note').value.trim() }), on ? 'Ahora es de por vida' : 'Se quitó de por vida');
+  });
+  const ub = dlg.querySelector('[data-unblock]'); if (ub) ub.onclick = async () => done(await rpc('tm_admin_unblock', { p_shop: id }), 'Desbloqueado');
+}
+$('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+function drawCodes() {
+  const share = lastCode ? `https://wa.me/?text=${encodeURIComponent(`Tu código de Mi Taller (${period(lastCode.days)}): ${lastCode.code}\nAbre la app > Ajustes > Licencia y escríbelo ahí.`)}` : '';
+  $('#main').innerHTML = `
+    <div class="newcode">
+      <h3 style="margin-top:0">Sacar un código</h3>
+      <label>Tiempo</label>
+      <div class="seg">${[15, 30, 180, 365].map(d => `<button data-days="${d}" aria-pressed="${newCode.days === d}">${period(d)}</button>`).join('')}</div>
+      <label>Tipo</label>
+      <div class="seg two"><button data-kind="venta" aria-pressed="${newCode.kind === 'venta'}">Venta (pagó)</button><button data-kind="regalo" aria-pressed="${newCode.kind === 'regalo'}">Regalo</button></div>
+      <label for="cnote">Nota (para ti)</label><input id="cnote" maxlength="200" placeholder="Ej: Taller de Juan, pagó por Nequi">
+      <button class="btn primary wide" style="margin-top:14px" id="mk">Sacar código</button>
+      ${lastCode ? `<div class="codebox"><small class="hint">Código de ${period(lastCode.days)} (${lastCode.kind}). Cópialo ahora: no se vuelve a mostrar.</small>
+        <b>${esc(lastCode.code)}</b>
+        <div class="stack"><button class="btn" id="copy">Copiar</button><a class="btn primary" href="${share}" target="_blank" rel="noopener">Enviar por WhatsApp</a></div></div>` : ''}
+    </div>
+    <h3>Códigos sacados</h3>
+    ${codes.length ? `<ul class="log">${codes.map(c => `<li><span><b>${period(c.days)}</b> · ${c.kind === 'regalo' ? 'regalo' : 'venta'}${c.note ? ` · ${esc(c.note)}` : ''}<br><small class="hint">${c.used_by ? `Usado por ${esc(c.shop_name || c.used_by)} el ${fmtDate(c.used_at)}` : 'Sin usar'}</small></span><time>${fmtDate(c.created)}</time></li>`).join('')}</ul>` : '<p class="hint">Todavía no has sacado códigos.</p>'}`;
+  document.querySelectorAll('[data-days]').forEach(b => b.onclick = () => { newCode.days = +b.dataset.days; drawCodes(); });
+  document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { newCode.kind = b.dataset.kind; drawCodes(); });
+  $('#mk').onclick = async () => {
+    const r = await rpc('tm_admin_new_code', { p_days: newCode.days, p_kind: newCode.kind, p_note: $('#cnote').value.trim() });
+    if (!r.ok) return toast('No se pudo');
+    lastCode = { code: r.code, days: newCode.days, kind: newCode.kind };
+    codes = (await rpc('tm_admin_codes')).codes || []; drawCodes();
+  };
+  const cp = $('#copy'); if (cp) cp.onclick = () => navigator.clipboard.writeText(lastCode.code).then(() => toast('Copiado'), () => toast('Mantén presionado el código para copiarlo'));
+}
+
+ses ? start().catch(() => showLogin()) : showLogin();
+</script>
+</body>
+</html>

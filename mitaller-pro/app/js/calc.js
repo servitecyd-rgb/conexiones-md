@@ -132,11 +132,14 @@
      "seen" es la hora más alta que ha visto el teléfono (o la del servidor), así atrasar el reloj no alarga nada. */
   const TRIAL_DAYS = 15, DAY = 864e5;
   function license(l, now) {
+    if (l && l.lifetime) return { state: 'activa', days: Infinity, paid: true, lifetime: true }; // de por vida: no vence
     if (!l || !l.ends) return { state: 'prueba', days: TRIAL_DAYS, paid: false };
     const left = l.ends - Math.max(now, l.seen || 0), paid = !!l.paid;
     if (left <= 0) return { state: 'vencida', days: 0, paid };
     return { state: paid ? 'activa' : 'prueba', days: Math.ceil(left / DAY), paid };
   }
+  // Plazos de códigos y regalos: 15, 30, 180 y 365 días
+  const period = d => ({ 15: '15 días', 30: 'un mes', 180: '6 meses', 365: 'un año' })[d] || `${d} días`;
   // "mt-abcd 2345-wxyz" -> "ABCD2345WXYZ". Sin 0, O, 1 ni I para que no se confundan.
   function normCode(s) {
     let v = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -145,7 +148,7 @@
   }
   const validCode = s => /^[2-9A-HJ-NP-Z]{12}$/.test(normCode(s));
 
-  const api = { TRIAL_DAYS, license, normCode, validCode, same, merge3, setDec, setCountry, toCents, split, investment, price, paid, settle, funds, stockMap, avgCost, usdFromVes, vesFromUsd, waPhone, isClosed, CLOSED };
+  const api = { TRIAL_DAYS, license, period, normCode, validCode, same, merge3, setDec, setCountry, toCents, split, investment, price, paid, settle, funds, stockMap, avgCost, usdFromVes, vesFromUsd, waPhone, isClosed, CLOSED };
   root.Calc = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

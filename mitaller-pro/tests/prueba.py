@@ -120,7 +120,7 @@ async def main():
         month = new_code(30, 'Taller El Rápido mes')
         await a.code(month.lower()); await pg.wait_for_selector('dialog[open]', state='hidden')
         st = await a.lic(); assert st['state'] == 'activa' and st['days'] == 30, st
-        assert not await pg.locator('main .alert').count()
+        assert not await pg.locator('main .alert.trial, main .alert.vencida').count()
         await a.go('ajustes'); assert 'Activa hasta el' in await pg.inner_text('main')
         await a.shot('4-activa-ajustes')
         await pg.click('[data-act=license]'); await pg.wait_for_selector('dialog[open] [name=code]')
@@ -167,6 +167,22 @@ async def main():
         await c.pg.wait_for_timeout(500); await c.ev('syncNow()'); await c.ev('syncNow()')
         assert await c.ev("DB.all('outbox').then(x=>x.length)") == 0 and sql("select count(*) from app.records where store='orders'") == [(1,)]
         print('en la nube: vencida no se pierde nada; al activar sube lo pendiente')
+
+        # de por vida (lo da el dueño desde el panel): sin avisos, sin plan que comprar, escribe aunque pase el tiempo
+        sql("update app.licenses set lifetime = true where shop_id = %s", shop2); shift(shop2, 400)
+        await c.ev('syncNow()'); await c.pg.wait_for_timeout(300); await c.go('inicio')
+        st = await c.lic(); assert st['state'] == 'activa' and st.get('lifetime'), st
+        assert await c.pg.locator('main .alert.trial, main .alert.vencida').count() == 0, await c.pg.locator('main .alert.trial, main .alert.vencida').all_inner_texts()
+        await c.receive('Bici de por vida')
+        await c.go('ajustes'); await c.pg.wait_for_selector('text=De por vida'); await c.shot('i-ajustes-de-por-vida')
+        await c.pg.click('[data-act=license]'); await c.pg.wait_for_selector('dialog[open] >> text=Licencia de por vida.')
+        assert await c.pg.locator('dialog[open] .plan').count() == 0; await c.shot('j-licencia-de-por-vida')
+        await c.pg.click('dialog [data-close]')
+        # al quitarlo vuelve a contar y queda vencida
+        sql("update app.licenses set lifetime = false where shop_id = %s", shop2)
+        await c.ev('syncNow()'); await c.pg.wait_for_timeout(300)
+        assert (await c.lic())['state'] == 'vencida'
+        print('de por vida: no vence; al quitarlo vuelve a vencida')
 
         print('errores:', errs); assert not errs; print('PRUEBA GRATIS OK'); await b.close()
 asyncio.run(main())

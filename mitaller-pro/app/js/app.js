@@ -23,7 +23,7 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.4. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+    <p class="hint">Versión 2.5. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
   if (!isAdmin()) return h`${licSettings()}${common}`;
   return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}

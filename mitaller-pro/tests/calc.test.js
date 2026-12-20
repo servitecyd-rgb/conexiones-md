@@ -75,6 +75,15 @@ test('atrasar el reloj no alarga la prueba', () => {
   assert.equal(C.license(lic, t0 + 2 * D).state, 'vencida');
   assert.equal(C.license({ ...lic, seen: t0 + 10 * D }, t0).days, 5);
 });
+test('de por vida: nunca vence, aunque el reloj avance años', () => {
+  const D = 864e5, t0 = Date.UTC(2026, 0, 1), lic = { ends: 253402300799000, paid: true, lifetime: true, seen: t0 };
+  assert.deepEqual(C.license(lic, t0 + 4000 * D), { state: 'activa', days: Infinity, paid: true, lifetime: true });
+  // al quitárselo, el servidor manda la fecha anterior y vuelve a contar
+  assert.equal(C.license({ ends: t0 + 10 * D, paid: true, lifetime: false, seen: t0 }, t0 + 11 * D).state, 'vencida');
+});
+test('plazos de códigos y regalos', () => {
+  assert.deepEqual([15, 30, 180, 365].map(C.period), ['15 días', 'un mes', '6 meses', 'un año']);
+});
 test('código de activación: se acepta con o sin guiones y MT', () => {
   assert.equal(C.normCode('mt-abcd 2345-wxyz'), 'ABCD2345WXYZ');
   assert.equal(C.normCode('ABCD2345WXYZ'), 'ABCD2345WXYZ');

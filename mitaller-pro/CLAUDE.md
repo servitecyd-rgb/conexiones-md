@@ -13,7 +13,7 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 - **Pantalla de bienvenida** (tipo de taller → nombre, WhatsApp, dirección, moneda, color) y ajustes para cambiar tipo/color/logo (moneda se bloquea cuando ya hay datos).
 - **Monedas:** `usd_bs` (USD + bolívares con tasa BCV), `usd` (solo dólares), `cop`, `mxn`, `pen`; métodos de pago y formato por país; WhatsApp por país.
 - Recibo con logo y color del taller; 6 colores de marca.
-- **Identidad propia:** paquete `com.conexionesmd.mitaller`, origen `mitaller.conexionesmd.app` (no cambiarlo nunca: los datos del teléfono quedan ligados a él), nombre "Mi Taller", ícono provisional, llave de firma propia (`android/llave/LEEME.txt`, huella SHA-256 `56:FF:8D:7A:…:0B:37:98`). APK versión 2.4 (versionCode 7).
+- **Identidad propia:** paquete `com.conexionesmd.mitaller`, origen `mitaller.conexionesmd.app` (no cambiarlo nunca: los datos del teléfono quedan ligados a él), nombre "Mi Taller", ícono provisional, llave de firma propia (`android/llave/LEEME.txt`, huella SHA-256 `56:FF:8D:7A:…:0B:37:98`). APK versión 2.5 (versionCode 8).
 - Usuarios y porcentajes: administrador ve todo (incluido resumen por técnico); cada técnico tiene reparto [técnico, gastos, capital] configurable.
 - **Varios talleres en una base, totalmente aislados** (`server/schema.sql`): cada taller es una fila de `app.teams`; usuarios, sesiones, registros e historial llevan `team_id` y cada función `tm_*` filtra por el taller de quien llama (dos talleres pueden usar los mismos ids sin chocar; probado en `tests/aislamiento.py`).
   - El administrador sube su taller desde Ajustes > Conectar con la nube > **Subir mi taller a la nube** (`tm_create_team`): el servidor crea el taller y **genera el código** (`XXXX-XXXX-XXXX`, ~60 bits, en la base solo queda su sha256). Los otros teléfonos se unen con ese código; cada usuario entra con su PIN.
@@ -23,6 +23,7 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
   - Crear el taller **exige internet una vez**: se registra en el servidor con su número de taller (`lic.shop`) y su **WhatsApp**. Un mismo WhatsApp no abre otra prueba (el taller se crea, pero ya vencido, listo para activar).
   - Precios: **10 US$ mensual (30 días), 70 US$ anual (365 días)**, en `PLANS` de `licencia.js`; cada plan abre WhatsApp de la marca con el número del taller.
   - Cada código suma sus días desde el final de lo que ya tenía (prueba o pago): renovar antes no hace perder días. Un código = un taller, una vez. **5 intentos fallidos seguidos bloquean** los códigos de ese taller hasta que el dueño lo desbloquee.
+  - **Regalos y de por vida** (los da el dueño desde el panel): regalar 15 días, 1 mes, 6 meses o 1 año (se suman como un código); **de por vida** se da y se quita (al quitarlo vuelve a lo que tenía pagado/regalado, o queda vencido; los datos no se tocan). Códigos de 15/30/180/365 días marcados **venta** o **regalo**, para saber quién pagó. Todo queda en `app.license_log`.
   - Avisos: prueba en Inicio (en todo lado los últimos 3 días); lo pagado, los últimos 5 días; vencida, siempre. Al vencer se puede ver, compartir recibos/WhatsApp, exportar y respaldar; no crear ni editar.
   - Con internet manda la hora del servidor (el teléfono nunca manda la suya); sin internet el teléfono usa la hora más alta que ha visto. En la nube, vencida, `tm_sync` no guarda cambios pero no los descarta: quedan "Sin activar, N por subir" y suben al activar.
 - Reglas de dinero (base de caja): el técnico cobra su % de la ganancia; el resto se reparte mitad gastos varios / mitad capital del negocio (el fondo de reposición de inversión se descuenta primero). Mantener esto salvo que el dueño diga otra cosa.
@@ -30,11 +31,17 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 ## Lo que NO está hecho / límites conocidos
 - Nunca se ha probado en un celular Android real, solo en Chromium simulado.
 - Licencia: el WhatsApp no se verifica (no hay código por SMS); alguien podría usar un número inventado para otra prueba, o el número de otro para gastarle la suya. `tm_register` admite máximo 300 talleres nuevos por hora en total (freno contra registros masivos). Los 15 días están en `Calc.TRIAL_DAYS` y en `schema.sql`.
-- **Falta el proyecto Supabase del producto** (el plan gratis ya tiene 2 proyectos activos: el del taller propio y `nucleo-play`). Cuando exista: aplicar `server/schema.sql`, poner su URL y clave publishable en `app/js/config.js` y revisar `get_advisors` (seguridad).
+- **Proyecto Supabase del producto:** `mi-taller` (`gdbpenudhqzubfhilicl`), en una cuenta/organización aparte de la del taller propio. `server/schema.sql` ya está aplicado. `get_advisors` de seguridad deja dos avisos esperados: las funciones `tm_*` se pueden llamar sin iniciar sesión (así funciona la app: cada función revisa el código, el token o el taller) y las tablas tienen RLS sin políticas (a propósito: nadie lee las tablas directo).
 - El sitio web `mitaller.conexionesmd.app` (la PWA) aún no está publicado: falta crear el sitio en Netlify y el registro DNS del subdominio. El APK no lo necesita (sirve la app desde dentro).
 - El ícono es provisional (llave inglesa naranja, `tools/iconos.py`); cambiarlo cuando haya diseño de marca.
-- El texto de versión dice "2.4" y el caché del service worker se llama `taller-v7`; subir ambos con cada versión.
-- `app/js/config.js` tiene valores de relleno: hay que poner el proyecto Supabase del producto (tarea 1.3).
+- El texto de versión dice "2.5" y el caché del service worker se llama `taller-v8`; subir ambos con cada versión.
+- `app/js/config.js` tiene la URL y la clave **publishable** (pública a propósito). La clave secreta y la contraseña de la base nunca van al código ni al chat.
+
+## Panel del dueño (`admin/index.html`)
+- Página aparte, **no va en el APK**. Entra con correo y contraseña de **Supabase Auth** del proyecto `mi-taller`; solo funciona si ese usuario está en `app.owners` (por su id, no por correo). Funciones `tm_admin_*` (solo `authenticated`, cada una revisa `app.is_owner()`).
+- Muestra todos los talleres con su estado (pagando, en prueba, regalo, de por vida, vencido), WhatsApp, si usa la nube e historial; regala tiempo, da/quita de por vida, desbloquea códigos y saca códigos de venta o regalo (se ven una sola vez, con botón de WhatsApp).
+- Dar acceso a un dueño: crear el usuario en Supabase (Authentication > Users > Add user, con "Auto Confirm") y luego `insert into app.owners (user_id, note) select id, 'dueño' from auth.users where email = 'CORREO';`.
+- Falta publicarlo (junto con la PWA en Netlify). Mientras tanto se puede abrir el archivo directo en el navegador del computador.
 
 ## Arquitectura rápida
 - `app/js/calc.js` cálculos puros (dinero, reparto, teléfonos, merge3) · `db.js` IndexedDB · `core.js` estado, utilidades, íconos · `plantillas.js` monedas/plantillas/estados/marca · `equipos.js` recepción y órdenes · `gestion.js` clientes, inventario, dinero · `sync.js` nube · `app.js` rutas, pantallas, ajustes, bienvenida.
@@ -42,26 +49,26 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 - `android/` WebView + `build.sh` (javac/d8/aapt/zipalign/apksigner, sin Gradle; busca el SDK en `ANDROID_HOME`, `/opt/android-sdk`, `~/Android/Sdk`…; necesita `build-tools;35.0.0` y `platforms;android-34`). Sale `android/out/mitaller.apk`. Considera pasar a Gradle o Capacitor si en el computador del dueño es más fácil compilar así. Con cada versión subir `versionCode`/`versionName` en `AndroidManifest.xml`.
 
 ## Cómo probar (corre todo antes de entregar algo)
-- `node --test tests/calc.test.js` (15 pruebas)
+- `node --test tests/calc.test.js` (17 pruebas)
 - `python3 tests/pro.py` (bienvenida + 7 tipos de taller/monedas) · `python3 tests/e2e.py` · `python3 tests/resumen.py`
-- `./server/local_reset.sh` antes de cada una: `python3 tests/sync_e2e.py` (3 teléfonos simulados) · `python3 tests/server_rules.py` (permisos) · `python3 tests/aislamiento.py` (un taller no ve ni toca otro; cambiar y reponer código) · `python3 tests/licencia_rules.py` (registro por WhatsApp, códigos de 30/365 días, repetido, ajeno, 5 intentos, escritura vencida, reloj) · `python3 tests/prueba.py` (prueba gratis en el teléfono, capturas en `/tmp/prueba`)
+- `./server/local_reset.sh` antes de cada una: `python3 tests/sync_e2e.py` (3 teléfonos simulados) · `python3 tests/server_rules.py` (permisos) · `python3 tests/aislamiento.py` (un taller no ve ni toca otro; cambiar y reponer código) · `python3 tests/licencia_rules.py` (registro por WhatsApp, códigos de 30/365 días, repetido, ajeno, 5 intentos, escritura vencida, reloj) · `python3 tests/prueba.py` (prueba gratis y de por vida en el teléfono, capturas en `/tmp/prueba`) · `python3 tests/panel_rules.py` (regalos, de por vida, códigos venta/regalo, permisos del panel) · `python3 tests/panel.py` (panel en el navegador, capturas en `/tmp/panel`)
 - Las pruebas sin base local usan `tests/fakeserver.py` (responde "prueba de 15 días" al crear el taller).
 - Necesitan Playwright con Chromium y, para sync, Postgres local. Las pruebas sirven la app como `https://mitaller.conexionesmd.app/...` por intercepción; si cambias el origen del producto, actualiza las rutas en los tests.
 
 ## Códigos de activación (los genera el dueño)
-- En Supabase, editor SQL: `select app.new_activation_code(30, 'Taller de Juan, mes de enero');` (30 = mensual, 365 = anual). Devuelve algo como `MT-7KQ2-H9XD-4RTB` y se ve **una sola vez** (en la base queda cifrado): cópialo y mándalo al cliente.
+- Lo normal es sacarlos en el **panel** (pestaña Códigos). Por SQL: `select app.new_activation_code(30, 'Taller de Juan, mes de enero', 'venta');` (15, 30, 180 o 365 días; 'venta' o 'regalo'). Devuelve algo como `MT-7KQ2-H9XD-4RTB` y se ve **una sola vez** (en la base queda cifrado): cópialo y mándalo al cliente.
 - Ver los vendidos: `select days, note, created_at, used_at, used_by from app.activation_codes order by created_at desc;` (`used_by` es el "Número del taller" que sale en Ajustes > Licencia y en el mensaje de WhatsApp del cliente).
 - Ver talleres: `select shop_id, name, phone, trial, paid_until, code_fails from app.licenses order by created_at desc;`
 - Reponer el código de un taller que lo perdió (tras confirmar su WhatsApp): `select app.reset_team_code('NUMERO_DEL_TALLER');`
 - Desbloquear un taller tras 5 intentos fallidos: `select app.unblock_codes('NUMERO_DEL_TALLER');`
-- En la base local de prueba: `./server/nuevo_codigo.sh 30 "nota"`.
+- En la base local de prueba: `./server/nuevo_codigo.sh 30 "nota" venta`.
 - Nunca pegar códigos sin usar en el código ni en el chat.
 
 ## Plan de mejoras (en este orden; marca cada una al terminar)
 **Fase 1 — lo necesario para poder entregarla a clientes**
 1.1 ✅ **Prueba gratis de 15 días + activación:** el trial arranca al crear el taller; al día 15 se bloquea crear/editar pero se puede ver y exportar; código de activación (lo genera el dueño, un uso por taller); aviso con días restantes. Validar el vencimiento en el servidor (no solo en el teléfono) para que no se burle cambiando la fecha.
 1.2 ✅ **Identidad propia del APK:** nuevo paquete (p. ej. `com.conexionesmd.mitaller`), nuevo origen/dominio, **llave de firma nueva** (ver `android/llave/LEEME.txt`; guardarla en dos sitios, sin subirla a git), nombre e ícono del producto, actualizar `AndroidManifest.xml`, `MainActivity.java`, `Files.java`, `build.sh` y los tests.
-1.3 🟡 (falta el proyecto Supabase y `get_advisors`) **Un taller por cliente, creado por él mismo:** proyecto Supabase del producto; función para crear taller (genera su código), aislamiento total entre talleres (probar que un taller no puede leer otro), plan para cuando alguien pierda el código. Revisar `get_advisors` de seguridad.
+1.3 ✅ **Un taller por cliente, creado por él mismo:** proyecto Supabase del producto; función para crear taller (genera su código), aislamiento total entre talleres (probar que un taller no puede leer otro), plan para cuando alguien pierda el código. Revisar `get_advisors` de seguridad.
 1.4 Probar en un Android real (instalar, crear taller, trabajar sin internet, sincronizar dos teléfonos, compartir recibo por WhatsApp).
 **Fase 2 — valor para el taller**
 2.1 Cotizaciones (presupuesto antes de reparar, aprobación por WhatsApp, pasa a orden).
@@ -72,7 +79,7 @@ App móvil (PWA + APK Android con WebView) para administrar un taller de servici
 **Fase 3 — crecer**
 3.1 Más tipos de taller (relojería, ebanistería, sastrería, mascotas…) y nombre editable en "otro".
 3.2 Métodos de pago por país editables.
-3.3 Panel del dueño del producto: talleres activos, vencimientos, activaciones.
+3.3 🟡 (falta publicarlo) Panel del dueño del producto: talleres activos, vencimientos, activaciones, regalos y de por vida (`admin/index.html`).
 3.4 Página de venta + flyers (los flyers los hace el dueño en el chat de Claude).
 
 ## Reglas
