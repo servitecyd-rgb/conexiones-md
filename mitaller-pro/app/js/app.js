@@ -23,7 +23,7 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.7. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+    <p class="hint">Versión 2.8. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
   if (!isAdmin()) return h`${licSettings()}${common}`;
   return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}
@@ -43,7 +43,9 @@ function viewSettings() {
     <button class="btn primary wide" data-act="backup">Guardar respaldo</button>
     ${connected() ? '' : h`<label class="btn wide">Restaurar un respaldo<input type="file" accept=".json,application/json" hidden data-restore></label>`}
     ${window.Android ? '' : h`<button class="btn wide" data-act="install">Instalar en este teléfono</button>`}
-    ${common}`;
+    ${common}
+    <h3>Eliminar cuenta</h3><p class="hint">Si ya no vas a usar Mi Taller, puedes borrar tu cuenta y todos los datos del taller.</p>
+    <button class="btn wide danger" data-act="delaccount">Eliminar mi cuenta y mis datos</button>`;
 }
 
 function shareText(u) {
@@ -144,7 +146,7 @@ function fundsSheet(draft) {
 }
 
 const appActions = {
-  funds: () => fundsSheet(),
+  funds: () => fundsSheet(), delaccount: () => deleteSheet(),
   rate: () => rateSheet(), csv: () => exportCsv(), license: () => licenseSheet(), account: () => accountSheet(),
   biz() {
     const c = S.cfg;
@@ -568,6 +570,7 @@ async function adopt() {
   window.addEventListener('online', () => { refresh(); syncNow(); checkLicense(); });
   setInterval(async () => { const was = licState().state; await touchLic(); if (licState().state !== was && me && !$('#sheet').open && !$('#intake')) render(); }, 60e3);
   setInterval(checkLicense, 3600e3);
+  setInterval(() => { if (!document.hidden) checkPay(); }, 300e3); // comprobante en revisión
   window.addEventListener('offline', () => { netState = 'sin'; paintNet(); });
   setInterval(() => { if (!document.hidden) syncNow(); }, 15000);
   $('#sheet').addEventListener('close', () => setTimeout(syncNow, 300));

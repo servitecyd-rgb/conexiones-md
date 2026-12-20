@@ -4,7 +4,10 @@ ARGS={'tm_register':['p_shop','p_phone','p_name','p_email','p_pass'],'tm_sign_in
       'tm_create_team':['p_shop','p_members'],'tm_connect':['p_code'],'tm_login':['p_code','p_member','p_pin'],'tm_new_code':['p_token'],
       'tm_sync':['p_token','p_changes','p_since'],'tm_photo':['p_token','p_id'],'tm_save_member':['p_token','p_member'],
       'tm_admin_list':[],'tm_admin_shop':['p_shop'],'tm_admin_gift':['p_shop','p_days','p_note'],'tm_admin_lifetime':['p_shop','p_on','p_note'],
-      'tm_admin_unblock':['p_shop'],'tm_admin_new_code':['p_days','p_kind','p_note'],'tm_admin_codes':[]}
+      'tm_admin_unblock':['p_shop'],'tm_admin_new_code':['p_days','p_kind','p_note'],'tm_admin_codes':[],
+      'tm_pay_info':[],'tm_pay_status':['p_shop'],'tm_pay_submit':['p_shop','p_days','p_price','p_method','p_reference','p_proof'],'tm_delete_account':['p_email','p_pass'],
+      'tm_admin_payments':['p_status'],'tm_admin_payment':['p_id'],'tm_admin_pay_review':['p_id','p_ok','p_note'],'tm_admin_pay_methods':[],
+      'tm_admin_pay_method_save':['p_id','p_name','p_details','p_active'],'tm_admin_pay_method_delete':['p_id'],'tm_admin_delete':['p_shop']}
 JSONB={'p_members','p_changes'}
 DSN='host=127.0.0.1 dbname=taller user=postgres password=local'
 def call(fn,body,user=None):

@@ -69,7 +69,7 @@ async def main():
         await a.shot('1-prueba-inicio')
         await pg.click('main .alert.trial'); await pg.wait_for_selector('dialog[open] .plans')
         assert '10 US$ al mes' in await pg.inner_text('dialog') and '70 US$ al año' in await pg.inner_text('dialog')
-        href = await pg.get_attribute('dialog .plan >> nth=1', 'href'); assert 'wa.me/573242740776' in href and 'anual' in href and shop in href
+        assert await pg.locator('dialog [data-pay="365"]').count() == 1
         await a.shot('1b-prueba-activar'); await pg.click('dialog [data-close]')
         await a.receive('CB 190')
         print('a/b crear el taller pide internet una vez y lo registra con su WhatsApp')

@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
                 String[] accept = p.getAcceptTypes();
                 boolean image = accept.length > 0 && accept[0].startsWith("image/");
                 Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
-                Intent open = Intent.createChooser(pick, image ? "Foto del equipo" : "Elegir respaldo");
+                Intent open = Intent.createChooser(pick, image ? "Elegir foto" : "Elegir respaldo");
                 if (image) {
                     String name = "foto-" + System.currentTimeMillis() + ".jpg";
                     photo = Files.uri(name);

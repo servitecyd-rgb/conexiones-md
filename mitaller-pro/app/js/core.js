@@ -73,6 +73,7 @@ function toast(msg) {
 /* Hoja inferior para formularios. onSave devuelve false para dejarla abierta. */
 function sheet(title, body, onSave, saveLabel = 'Guardar', onReady) {
   const d = $('#sheet');
+  d.dataset.k = '';
   d.innerHTML = val(h`<form novalidate><header><h2>${title}</h2><button type="button" class="link" data-close>Cerrar</button></header>
     <div class="sheet-body">${body}<p class="err" role="alert"></p></div>
     ${onSave ? h`<footer><button class="btn primary">${saveLabel}</button></footer>` : ''}</form>`);

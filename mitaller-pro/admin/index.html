@@ -56,6 +56,13 @@ label{display:block;font-size:14px;color:var(--mute);margin:14px 0 6px}
 .pill{flex:none;font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;color:var(--c);border:1px solid var(--c);white-space:nowrap}
 .s-pagando{--c:var(--good)}.s-prueba{--c:var(--cyan)}.s-regalo{--c:var(--violet)}.s-vida{--c:var(--gold)}.s-vencida{--c:var(--bad)}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
+.badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:99px;background:var(--bad);color:#fff;font-size:12px;font-weight:700;margin-left:4px}
+.method{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin:8px 0}
+.method p{white-space:pre-line;color:var(--mute);font-size:14px;margin:4px 0 8px;overflow-wrap:anywhere}
+.method.off{opacity:.55}
+textarea{min-height:90px;resize:vertical}
+img.proof{display:block;max-width:100%;border-radius:12px;margin:12px 0;background:#fff}
+.warn{color:var(--gold)}
 /* detalle */
 dialog{margin:auto auto 0;width:100%;max-width:560px;max-height:92vh;border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;background:var(--bg);color:var(--text);padding:0}
 dialog::backdrop{background:rgba(0,0,0,.6)}
@@ -108,6 +115,7 @@ h3{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
     <div class="top"><h1>Panel <span>Mi Taller</span></h1><button class="ghost" id="reload" title="Actualizar">Actualizar</button><button class="ghost" id="setPass">Contraseña</button><button class="ghost" id="logout">Salir</button></div>
     <nav class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="talleres">Talleres</button>
+      <button role="tab" aria-selected="false" data-tab="pagos">Pagos <span class="badge" id="payBadge" hidden></span></button>
       <button role="tab" aria-selected="false" data-tab="codigos">Códigos</button>
     </nav>
   </header>
@@ -209,7 +217,7 @@ $('#setPass').onclick = () => {
 };
 
 /* ---- estado ---- */
-let shops = [], codes = [], tab = 'talleres', filter = 'todos', q = '';
+let shops = [], codes = [], pays = [], reviewed = null, methods = [], pending = 0, tab = 'talleres', filter = 'todos', q = '';
 const newCode = { days: 30, kind: 'venta' };
 let lastCode = null;
 // Qué es cada taller para el dueño: pagando (último código de venta), regalo, de por vida, en prueba, vencido
@@ -230,15 +238,27 @@ async function start() {
   await load();
 }
 async function load() {
-  const [a, b] = await Promise.all([rpc('tm_admin_list'), rpc('tm_admin_codes')]);
-  shops = a.shops || []; codes = b.codes || []; draw();
+  const [a, b, c, m] = await Promise.all([rpc('tm_admin_list'), rpc('tm_admin_codes'), rpc('tm_admin_payments'), rpc('tm_admin_pay_methods')]);
+  shops = a.shops || []; codes = b.codes || []; pays = c.payments || []; methods = m.methods || []; setPending(c.pending || 0); draw();
 }
+/* Aviso de pagos nuevos: número en la pestaña y en el título; notificación del navegador si la activaste */
+function setPending(n) {
+  if (n > pending && pending >= 0 && window.Notification && Notification.permission === 'granted' && setPending.ready)
+    new Notification('Mi Taller: pago por revisar', { body: n === 1 ? 'Un taller subió su comprobante.' : `Hay ${n} comprobantes por revisar.` });
+  pending = n; setPending.ready = true;
+  const bd = $('#payBadge'); bd.hidden = !n; bd.textContent = n;
+  document.title = (n ? `(${n}) ` : '') + 'Panel Mi Taller';
+}
+setInterval(async () => {
+  if (!ses || $('#app').hidden) return;
+  try { const c = await rpc('tm_admin_payments'); const before = pending; setPending(c.pending || 0); if (c.pending !== before) { pays = c.payments || []; if (tab === 'pagos' && !$('#dlg').open) drawPays(); } } catch (e) { /* sin conexión */ }
+}, 60e3);
 $('#reload').onclick = () => load().then(() => toast('Actualizado'));
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b)); draw();
 });
 
-function draw() { tab === 'talleres' ? drawShops() : drawCodes(); }
+function draw() { tab === 'talleres' ? drawShops() : tab === 'pagos' ? drawPays() : drawCodes(); }
 function drawShops() {
   const count = k => k === 'todos' ? shops.length : shops.filter(s => cat(s) === k).length;
   const needle = q.toLowerCase().replace(/\s+/g, '');
@@ -251,14 +271,14 @@ function drawShops() {
       <button class="card" data-shop="${esc(s.shop)}">
         <div class="row"><h2>${esc(s.name || 'Sin nombre')}</h2><span class="pill s-${cat(s)}">${LABEL[cat(s)]}</span></div>
         <p>${statusLine(s)}</p>
-        <p>${phoneFmt(s.phone)} · creado ${fmtDate(s.created)}${s.team ? ` · ${s.members} usuario${s.members === 1 ? '' : 's'} en la nube` : ''}${s.blocked ? ' · <b style="color:var(--bad)">códigos bloqueados</b>' : ''}</p>
+        <p>${phoneFmt(s.phone)} · creado ${fmtDate(s.created)}${s.team ? ` · ${s.members} usuario${s.members === 1 ? '' : 's'} en la nube` : ''}${s.blocked ? ' · <b style="color:var(--bad)">códigos bloqueados</b>' : ''}${s.pending ? ' · <b class="warn">pago por revisar</b>' : ''}</p>
       </button>`).join('') : `<p class="empty">${shops.length ? 'Ningún taller con ese filtro.' : 'Todavía no hay talleres registrados.'}</p>`}</div>`;
   document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { filter = b.dataset.filter; drawShops(); });
   document.querySelectorAll('[data-shop]').forEach(b => b.onclick = () => openShop(b.dataset.shop));
   const inp = $('#q'); inp.oninput = () => { q = inp.value; const pos = inp.selectionStart; drawShops(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
 }
 
-const ACTION = { clave: () => 'Le diste una contraseña temporal', codigo: g => `Código de ${g.kind === 'regalo' ? 'regalo' : 'venta'}: ${period(g.days)}`, regalo: g => `Regalo: ${period(g.days)}`, vida: () => 'Le diste de por vida', quitar_vida: () => 'Le quitaste de por vida', desbloqueo: () => 'Desbloqueaste sus códigos' };
+const ACTION = { pago: g => `Pagó en la app: ${period(g.days)}`, clave: () => 'Le diste una contraseña temporal', codigo: g => `Código de ${g.kind === 'regalo' ? 'regalo' : 'venta'}: ${period(g.days)}`, regalo: g => `Regalo: ${period(g.days)}`, vida: () => 'Le diste de por vida', quitar_vida: () => 'Le quitaste de por vida', desbloqueo: () => 'Desbloqueaste sus códigos' };
 async function openShop(id) {
   const r = await rpc('tm_admin_shop', { p_shop: id }); if (!r.ok) return toast('No se encontró el taller');
   const s = r.shop, c = cat(s), dlg = $('#dlg');
@@ -283,8 +303,11 @@ async function openShop(id) {
     ${s.email ? `<h3>Contraseña de su cuenta</h3><button class="btn wide" data-pass>Darle una contraseña temporal</button>
       <p class="hint">Si olvidó la suya. Se la mandas por WhatsApp y él la cambia en Ajustes.</p><div id="tmpPass"></div>` : ''}
     ${s.blocked ? `<h3>Códigos bloqueados</h3><button class="btn wide" data-unblock>Desbloquear (falló 5 códigos)</button>` : ''}
+    ${s.pending ? `<h3>Pago por revisar</h3><button class="btn primary wide" data-seepay>Ver su comprobante</button>` : ''}
     <h3>Historial</h3>
     ${r.log.length ? `<ul class="log">${r.log.map(g => `<li><span>${ACTION[g.action] ? ACTION[g.action](g) : esc(g.action)}${g.note ? ` · ${esc(g.note)}` : ''}</span><time>${fmtDate(g.at)}</time></li>`).join('')}</ul>` : '<p class="hint">Sin movimientos todavía.</p>'}
+    <h3>Eliminar</h3><button class="btn danger wide" data-delete>Eliminar este taller y sus datos</button>
+    <p class="hint">Para quien pide que borren sus datos. Borra su cuenta, usuarios, datos en la nube, historial y comprobantes. No se puede deshacer.</p>
   </div>`;
   if (!dlg.open) dlg.showModal();
   dlg.querySelector('[data-close]').onclick = () => dlg.close();
@@ -307,6 +330,81 @@ async function openShop(id) {
     $('#cpPass').onclick = () => navigator.clipboard.writeText(r.password).then(() => toast('Copiado'), () => toast('Mantén presionada la contraseña para copiarla'));
   };
   const ub = dlg.querySelector('[data-unblock]'); if (ub) ub.onclick = async () => done(await rpc('tm_admin_unblock', { p_shop: id }), 'Desbloqueado');
+  const sp = dlg.querySelector('[data-seepay]'); if (sp) sp.onclick = () => { const p = pays.find(x => x.shop === id); if (p) openPay(p.id); else toast('Toca Actualizar'); };
+  dlg.querySelector('[data-delete]').onclick = async () => {
+    if (prompt(`Para eliminar "${s.name}" y todos sus datos escribe ELIMINAR`) !== 'ELIMINAR') return toast('No se eliminó');
+    const res = await rpc('tm_admin_delete', { p_shop: id }); if (!res.ok) return toast('No se pudo');
+    dlg.close(); toast('Taller eliminado'); load();
+  };
+}
+
+/* ---- Pagos: comprobantes por revisar, revisados y tus datos de pago ---- */
+const PAY_LABEL = { pendiente: 'Por revisar', aprobado: 'Aprobado', rechazado: 'Rechazado' };
+const payCard = p => `<button class="card" data-pay="${p.id}">
+    <div class="row"><h2>${esc(p.name || 'Sin nombre')}</h2><span class="pill ${p.status === 'aprobado' ? 's-pagando' : p.status === 'rechazado' ? 's-vencida' : 's-vida'}">${PAY_LABEL[p.status]}</span></div>
+    <p><b>${period(p.days)}</b> · ${esc(p.price)} · ${esc(p.method || 'sin método')}${p.reference ? ` · ref. ${esc(p.reference)}` : ''}</p>
+    <p>${phoneFmt(p.phone)} · enviado ${fmtAgo(p.created)} (${new Date(p.created).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })})${p.note ? ` · ${esc(p.note)}` : ''}</p>
+  </button>`;
+function drawPays() {
+  const canNotify = window.Notification && Notification.permission !== 'granted';
+  $('#main').innerHTML = `
+    ${canNotify ? `<button class="btn wide" id="notify">Avisarme cuando llegue un pago</button><p class="hint">Funciona mientras tengas el panel abierto en este navegador.</p>` : ''}
+    <h3>Por revisar</h3>
+    <div class="list">${pays.length ? pays.map(payCard).join('') : '<p class="empty">No hay comprobantes por revisar.</p>'}</div>
+    <h3>Revisados</h3>
+    ${reviewed ? `<div class="list">${reviewed.length ? reviewed.map(payCard).join('') : '<p class="hint">Todavía no has revisado pagos.</p>'}</div>` : '<button class="btn wide" id="seeDone">Ver los últimos revisados</button>'}
+    <h3>Tus datos de pago</h3>
+    <p class="hint">Los talleres los ven al pagar en la app. Pon todo lo que necesitan: número, titular, tipo de cuenta, valor en pesos si quieres.</p>
+    ${methods.map(m => `<div class="method ${m.active ? '' : 'off'}"><b>${esc(m.name)}</b>${m.active ? '' : ' <small class="hint">(oculto)</small>'}<p>${esc(m.details)}</p>
+      <div class="stack"><button class="btn" data-edit="${m.id}">Editar</button><button class="btn danger" data-delm="${m.id}">Borrar</button></div></div>`).join('')}
+    <div class="method" id="mform">
+      <b id="mtitle">Agregar un medio de pago</b>
+      <label for="mname">Nombre</label><input id="mname" maxlength="60" placeholder="Nequi, Bancolombia, Binance, Zelle…">
+      <label for="mdet">Datos</label><textarea id="mdet" maxlength="600" placeholder="Número 300 000 0000&#10;A nombre de …"></textarea>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mon" checked style="width:auto"> Mostrarlo a los talleres</label>
+      <button class="btn primary wide" id="msave" style="margin-top:12px">Guardar</button>
+    </div>`;
+  let editing = null;
+  document.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => openPay(+b.dataset.pay));
+  const nb = $('#notify'); if (nb) nb.onclick = () => Notification.requestPermission().then(x => { toast(x === 'granted' ? 'Listo, te avisamos' : 'El navegador no dio permiso'); drawPays(); });
+  const sd = $('#seeDone'); if (sd) sd.onclick = async () => { reviewed = (await rpc('tm_admin_payments', { p_status: 'revisados' })).payments || []; drawPays(); };
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+    const m = methods.find(x => x.id === +b.dataset.edit); editing = m.id;
+    $('#mtitle').textContent = 'Editar ' + m.name; $('#mname').value = m.name; $('#mdet').value = m.details; $('#mon').checked = m.active; $('#mname').focus();
+  });
+  document.querySelectorAll('[data-delm]').forEach(b => b.onclick = async () => {
+    const m = methods.find(x => x.id === +b.dataset.delm); if (!confirm(`¿Borrar ${m.name}?`)) return;
+    const res = await rpc('tm_admin_pay_method_delete', { p_id: m.id }); if (res.ok) { methods = res.methods; drawPays(); toast('Borrado'); }
+  });
+  $('#msave').onclick = async () => {
+    const name = $('#mname').value.trim(); if (!name) return toast('Ponle nombre');
+    const res = await rpc('tm_admin_pay_method_save', { p_id: editing, p_name: name, p_details: $('#mdet').value.trim(), p_active: $('#mon').checked });
+    if (!res.ok) return toast('No se pudo'); methods = res.methods; drawPays(); toast('Guardado');
+  };
+}
+async function openPay(id) {
+  const r = await rpc('tm_admin_payment', { p_id: id }); if (!r.ok) return toast('No se encontró');
+  const p = { ...(pays.find(x => x.id === id) || (reviewed || []).find(x => x.id === id) || {}), ...r.payment }, dlg = $('#dlg');
+  const shop = shops.find(x => x.shop === p.shop) || {};
+  const wa = `https://wa.me/${p.phone || shop.phone}?text=${encodeURIComponent(`Hola, te escribo de Mi Taller por el pago de tu taller ${p.name || shop.name || ''}.`)}`;
+  dlg.innerHTML = `<div class="sheet">
+    <div class="head"><h2>${esc(p.name || shop.name || 'Taller')}</h2><span class="pill ${p.status === 'pendiente' ? 's-vida' : p.status === 'aprobado' ? 's-pagando' : 's-vencida'}">${PAY_LABEL[p.status]}</span><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
+    <dl class="facts"><dt>Plan</dt><dd>${period(p.days)} · ${esc(p.price)}</dd><dt>Pagó por</dt><dd>${esc(p.method || '—')}</dd>
+      <dt>Referencia</dt><dd>${esc(p.reference || '—')}</dd><dt>Enviado</dt><dd>${new Date(p.created).toLocaleString('es-CO')}</dd>
+      <dt>WhatsApp</dt><dd><a href="${wa}" target="_blank" rel="noopener">${phoneFmt(p.phone || shop.phone || '')}</a></dd>${p.email ? `<dt>Correo</dt><dd>${esc(p.email)}</dd>` : ''}
+      ${p.note ? `<dt>Nota</dt><dd>${esc(p.note)}</dd>` : ''}</dl>
+    <img class="proof" alt="Comprobante" id="proofImg">
+    ${p.status === 'pendiente' ? `<p class="hint">Revisa en tu banco o billetera que el dinero llegó antes de aprobar.</p>
+      <button class="btn primary wide" id="ok">Aprobar: sumar ${period(p.days)}</button>
+      <label for="why">Si lo rechazas, dile por qué (lo ve el taller)</label><input id="why" maxlength="300" placeholder="Ej: no llegó el pago, el valor no coincide">
+      <button class="btn danger wide" id="no" style="margin-top:10px">Rechazar</button>` : ''}
+  </div>`;
+  $('#proofImg').src = p.proof; // la foto (data:image/...) va como propiedad, nunca dentro del HTML
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('[data-close]').onclick = () => dlg.close();
+  const fin = async (res, msg) => { if (!res.ok) return toast(res.error === 'revisado' ? 'Ya estaba revisado' : 'No se pudo'); dlg.close(); toast(msg); reviewed = null; await load(); };
+  const ok = $('#ok'); if (ok) ok.onclick = async () => { if (!confirm(`¿Aprobar el pago de ${p.name}? Se suman ${period(p.days)}.`)) return; fin(await rpc('tm_admin_pay_review', { p_id: id, p_ok: true, p_note: '' }), 'Pago aprobado'); };
+  const no = $('#no'); if (no) no.onclick = async () => { const why = $('#why').value.trim(); if (!why) return toast('Escribe el motivo'); fin(await rpc('tm_admin_pay_review', { p_id: id, p_ok: false, p_note: why }), 'Pago rechazado'); };
 }
 $('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 

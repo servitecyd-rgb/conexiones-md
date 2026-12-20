@@ -29,6 +29,24 @@ create table app.owners (user_id uuid primary key, note text not null default ''
 create table app.license_log (n bigserial primary key, shop_id text not null, action text not null, days int, kind text, note text not null default '',
   at timestamptz not null default now());
 create index license_log_shop on app.license_log (shop_id, n);
+-- Datos de pago del dueño del producto (Nequi, Bancolombia, Binance…): los ve el taller al pagar
+create table app.pay_methods (id bigint generated always as identity primary key, name text not null, details text not null default '',
+  active boolean not null default true, created_at timestamptz not null default now());
+-- Comprobantes que suben los talleres. El dueño los revisa en el panel y al aprobar se suman los días del plan.
+create table app.payments (id bigint generated always as identity primary key,
+  shop_id text not null references app.licenses (shop_id) on delete cascade,
+  days int not null check (days in (30, 365)), price text not null default '', method text not null default '', reference text not null default '',
+  proof text not null,                               -- foto del comprobante (jpeg en base64, reducida en el teléfono)
+  status text not null default 'pendiente' check (status in ('pendiente', 'aprobado', 'rechazado')), note text not null default '',
+  created_at timestamptz not null default now(), reviewed_at timestamptz);
+create index payments_shop on app.payments (shop_id, id desc);
+create index payments_status on app.payments (status, created_at);
+-- WhatsApp de talleres borrados: solo su huella (sha256), para que borrar y volver a crear no dé otra prueba gratis
+create table app.used_phones (hash text primary key, at timestamptz not null default now());
+alter table app.pay_methods enable row level security;
+alter table app.payments enable row level security;
+alter table app.used_phones enable row level security;
+
 create table app.teams (id bigint generated always as identity primary key,
   code_hash text not null unique,                   -- sha256 del código del taller (el código no se guarda)
   shop_id text not null unique references app.licenses (shop_id),
@@ -153,7 +171,7 @@ begin
     -- freno contra quien quiera llenar la base de registros falsos
     if (select count(*) from app.licenses where created_at > now() - interval '1 hour') >= 300 then
       return jsonb_build_object('ok', false, 'error', 'ocupado'); end if;
-    v_repeat := exists (select 1 from app.licenses where phone = v_phone);
+    v_repeat := exists (select 1 from app.licenses where phone = v_phone) or exists (select 1 from app.used_phones where hash = app.phone_hash(v_phone));
     insert into app.licenses (shop_id, phone, name, trial) values (p_shop, v_phone, left(coalesce(p_name, ''), 80), not v_repeat);
   end if;
   if p_email is not null and v_owner is null and not exists (select 1 from app.accounts where shop_id = p_shop) then
@@ -413,16 +431,17 @@ create function app.owner_row(l app.licenses) returns jsonb language sql stable 
     'ends', case when l.lifetime then null else app.ms(app.license_end(l)) end,
     'status', case when l.lifetime then 'vida' when now() >= app.license_end(l) then 'vencida' when l.paid_until > now() then 'activa' else 'prueba' end,
     'blocked', l.code_fails >= 5,
+    'pending', exists (select 1 from app.payments p where p.shop_id = l.shop_id and p.status = 'pendiente'),
     'team', exists (select 1 from app.teams t where t.shop_id = l.shop_id),
     'members', (select count(*) from app.members m join app.teams t on t.id = m.team_id where t.shop_id = l.shop_id and m.active),
     'last_sync', (select app.ms(max(r.updated_at)) from app.records r join app.teams t on t.id = r.team_id where t.shop_id = l.shop_id),
     'last', (select jsonb_build_object('action', g.action, 'days', g.days, 'kind', g.kind, 'note', g.note, 'at', app.ms(g.at))
-             from app.license_log g where g.shop_id = l.shop_id and g.action in ('codigo', 'regalo') order by g.n desc limit 1));
+             from app.license_log g where g.shop_id = l.shop_id and g.action in ('codigo', 'regalo', 'pago') order by g.n desc limit 1));
 $$;
 create function public.tm_admin_list() returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
   if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
-  return jsonb_build_object('ok', true, 'now', app.ms(now()),
+  return jsonb_build_object('ok', true, 'now', app.ms(now()), 'pending', (select count(*) from app.payments where status = 'pendiente'),
     'shops', (select coalesce(jsonb_agg(app.owner_row(l) order by l.created_at desc), '[]') from app.licenses l));
 end $$;
 create function public.tm_admin_shop(p_shop text) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -504,6 +523,151 @@ begin
     from app.activation_codes c order by c.created_at desc limit 300) x));
 end $$;
 
+/* ---- Pagos dentro de la app y borrar cuenta ---- */
+create function app.phone_hash(p text) returns text language sql immutable set search_path = '' as $$
+  select encode(extensions.digest(app.norm_phone(p), 'sha256'), 'hex');
+$$;
+create function app.pay_json(p app.payments) returns jsonb language sql stable set search_path = '' as $$
+  select case when p.id is null then null else jsonb_build_object('id', p.id, 'days', p.days, 'price', p.price, 'method', p.method, 'reference', p.reference,
+    'status', p.status, 'note', p.note, 'created', app.ms(p.created_at), 'reviewed', app.ms(p.reviewed_at),
+    -- pasada 1 hora sin revisar, la app muestra el botón de WhatsApp
+    'wait_ms', greatest(0, app.ms(p.created_at + interval '1 hour') - app.ms(now()))) end;
+$$;
+create function public.tm_pay_info() returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('ok', true, 'methods', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'name', m.name, 'details', m.details) order by m.id)
+    from app.pay_methods m where m.active), '[]'));
+$$;
+create function public.tm_pay_status(p_shop text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare p app.payments;
+begin
+  if not exists (select 1 from app.licenses where shop_id = p_shop) then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  select * into p from app.payments where shop_id = p_shop order by id desc limit 1;
+  return jsonb_build_object('ok', true, 'payment', app.pay_json(p), 'license', app.license_json(p_shop));
+end $$;
+/* El taller sube su comprobante. Uno pendiente a la vez por taller; máximo 5 por día; tope de pendientes en total. */
+create function public.tm_pay_submit(p_shop text, p_days int, p_price text, p_method text, p_reference text, p_proof text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare p app.payments;
+begin
+  if not exists (select 1 from app.licenses where shop_id = p_shop) then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  if p_days not in (30, 365) then return jsonb_build_object('ok', false, 'error', 'plan'); end if;
+  if coalesce(p_proof, '') !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' or length(p_proof) > 1200000 then
+    return jsonb_build_object('ok', false, 'error', 'foto'); end if;
+  perform pg_advisory_xact_lock(7004);
+  if exists (select 1 from app.payments where shop_id = p_shop and status = 'pendiente') then
+    return jsonb_build_object('ok', false, 'error', 'pendiente'); end if;
+  if (select count(*) from app.payments where shop_id = p_shop and created_at > now() - interval '1 day') >= 5
+    or (select count(*) from app.payments where status = 'pendiente') >= 500 then
+    return jsonb_build_object('ok', false, 'error', 'ocupado'); end if;
+  insert into app.payments (shop_id, days, price, method, reference, proof)
+    values (p_shop, p_days, left(coalesce(p_price, ''), 60), left(coalesce(p_method, ''), 80), left(btrim(coalesce(p_reference, '')), 120), p_proof)
+    returning * into p;
+  return jsonb_build_object('ok', true, 'payment', app.pay_json(p));
+end $$;
+
+/* Borra un taller y todo lo suyo: cuenta, usuarios, datos en la nube, historial y comprobantes.
+   Del WhatsApp solo queda su huella, para que no vuelva a sacar prueba gratis. Los códigos usados quedan usados. */
+create function app.delete_shop(p_shop text) returns boolean language plpgsql volatile set search_path = '' as $$
+declare l app.licenses; t bigint;
+begin
+  select * into l from app.licenses where shop_id = p_shop for update;
+  if l.shop_id is null then return false; end if;
+  select id into t from app.teams where shop_id = p_shop;
+  if t is not null then
+    delete from app.sessions where team_id = t;
+    delete from app.history where team_id = t;
+    delete from app.records where team_id = t;
+    delete from app.members where team_id = t;
+    delete from app.teams where id = t;
+  end if;
+  delete from app.accounts where shop_id = p_shop;
+  delete from app.payments where shop_id = p_shop;
+  delete from app.license_log where shop_id = p_shop;
+  update app.activation_codes set used_by = 'borrado' where used_by = p_shop;
+  if app.norm_phone(l.phone) <> '' then insert into app.used_phones (hash) values (app.phone_hash(l.phone)) on conflict do nothing; end if;
+  delete from app.licenses where shop_id = p_shop;
+  return true;
+end $$;
+/* El administrador del taller borra su cuenta desde la app (con su contraseña) */
+create function public.tm_delete_account(p_email text, p_pass text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a app.accounts;
+begin
+  select * into a from app.accounts where email = app.norm_email(p_email) for update;
+  if a.email is null then return jsonb_build_object('ok', false, 'error', 'clave'); end if;
+  if a.locked_until > now() then return jsonb_build_object('ok', false, 'error', 'bloqueado'); end if;
+  if a.pass_hash <> extensions.crypt(coalesce(p_pass, ''), a.pass_hash) then
+    update app.accounts set fails = case when fails >= 4 then 0 else fails + 1 end,
+      locked_until = case when fails >= 4 then now() + interval '15 minutes' end where email = a.email;
+    return jsonb_build_object('ok', false, 'error', 'clave');
+  end if;
+  perform app.delete_shop(a.shop_id);
+  return jsonb_build_object('ok', true);
+end $$;
+
+/* ---- Panel: pagos, datos de pago y borrar ---- */
+create function public.tm_admin_payments(p_status text default 'pendiente') returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  return jsonb_build_object('ok', true, 'pending', (select count(*) from app.payments where status = 'pendiente'),
+    'payments', (select coalesce(jsonb_agg(x.j order by x.id desc), '[]') from (
+      select p.id, app.pay_json(p) || jsonb_build_object('shop', p.shop_id, 'name', l.name, 'phone', l.phone,
+        'email', (select a.email from app.accounts a where a.shop_id = p.shop_id)) j
+      from app.payments p join app.licenses l on l.shop_id = p.shop_id
+      where (p_status = 'pendiente') = (p.status = 'pendiente') order by p.id desc limit 100) x));
+end $$;
+create function public.tm_admin_payment(p_id bigint) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare p app.payments;
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  select * into p from app.payments where id = p_id;
+  if p.id is null then return jsonb_build_object('ok', false, 'error', 'pago'); end if;
+  return jsonb_build_object('ok', true, 'payment', app.pay_json(p) || jsonb_build_object('proof', p.proof, 'shop', p.shop_id));
+end $$;
+/* Aprobar suma los días del plan (igual que un código de venta); rechazar deja la razón para que el taller la vea */
+create function public.tm_admin_pay_review(p_id bigint, p_ok boolean, p_note text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
+declare p app.payments; l app.licenses;
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  select * into p from app.payments where id = p_id for update;
+  if p.id is null then return jsonb_build_object('ok', false, 'error', 'pago'); end if;
+  if p.status <> 'pendiente' then return jsonb_build_object('ok', false, 'error', 'revisado'); end if;
+  update app.payments set status = case when p_ok then 'aprobado' else 'rechazado' end, note = left(coalesce(p_note, ''), 300), reviewed_at = now() where id = p_id;
+  if p_ok then
+    select * into l from app.licenses where shop_id = p.shop_id for update;
+    update app.licenses set paid_until = greatest(now(), app.base_end(l)) + make_interval(days => p.days), code_fails = 0 where shop_id = p.shop_id;
+    insert into app.license_log (shop_id, action, days, kind, note) values (p.shop_id, 'pago', p.days, 'venta', btrim(p.method || ' ' || p.reference));
+  end if;
+  return jsonb_build_object('ok', true, 'shop', app.owner_row((select l2 from app.licenses l2 where l2.shop_id = p.shop_id)));
+end $$;
+create function public.tm_admin_pay_methods() returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  return jsonb_build_object('ok', true, 'methods', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'name', m.name, 'details', m.details, 'active', m.active) order by m.id), '[]') from app.pay_methods m));
+end $$;
+create function public.tm_admin_pay_method_save(p_id bigint, p_name text, p_details text, p_active boolean default true) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  if btrim(coalesce(p_name, '')) = '' then return jsonb_build_object('ok', false, 'error', 'nombre'); end if;
+  if p_id is null then
+    insert into app.pay_methods (name, details, active) values (left(btrim(p_name), 60), left(coalesce(p_details, ''), 600), coalesce(p_active, true));
+  else
+    update app.pay_methods set name = left(btrim(p_name), 60), details = left(coalesce(p_details, ''), 600), active = coalesce(p_active, true) where id = p_id;
+  end if;
+  return public.tm_admin_pay_methods();
+end $$;
+create function public.tm_admin_pay_method_delete(p_id bigint) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  delete from app.pay_methods where id = p_id;
+  return public.tm_admin_pay_methods();
+end $$;
+create function public.tm_admin_delete(p_shop text) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  if not app.delete_shop(p_shop) then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- Solo las funciones tm_* se pueden llamar desde la app (rol anon). En Supabase también se quitan a "authenticated".
 revoke execute on all functions in schema public from public;
 -- Doble candado: las funciones internas tampoco se pueden ejecutar desde afuera (además de no tener acceso al esquema app)
@@ -516,11 +680,14 @@ do $$ begin
 end $$;
 grant execute on function public.tm_register(text, text, text, text, text), public.tm_sign_in(text, text), public.tm_change_pass(text, text, text), public.tm_license(text), public.tm_activate(text, text),
   public.tm_create_team(text, jsonb), public.tm_connect(text), public.tm_login(text, text, text), public.tm_new_code(text),
-  public.tm_sync(text, jsonb, bigint), public.tm_photo(text, text), public.tm_save_member(text, jsonb) to anon;
+  public.tm_sync(text, jsonb, bigint), public.tm_photo(text, text), public.tm_save_member(text, jsonb),
+  public.tm_pay_info(), public.tm_pay_status(text), public.tm_pay_submit(text, int, text, text, text, text), public.tm_delete_account(text, text) to anon;
 -- El panel: solo usuarios con sesión iniciada (y cada función revisa que sea dueño). La app (anon) no las puede llamar.
 grant execute on function public.tm_admin_list(), public.tm_admin_shop(text), public.tm_admin_gift(text, int, text),
   public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_reset_pass(text), public.tm_admin_new_code(int, text, text),
-  public.tm_admin_codes() to authenticated;
+  public.tm_admin_codes(), public.tm_admin_payments(text), public.tm_admin_payment(bigint), public.tm_admin_pay_review(bigint, boolean, text),
+  public.tm_admin_pay_methods(), public.tm_admin_pay_method_save(bigint, text, text, boolean), public.tm_admin_pay_method_delete(bigint), public.tm_admin_delete(text) to authenticated;
 revoke execute on function public.tm_admin_list(), public.tm_admin_shop(text), public.tm_admin_gift(text, int, text),
   public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_reset_pass(text), public.tm_admin_new_code(int, text, text),
-  public.tm_admin_codes() from anon;
+  public.tm_admin_codes(), public.tm_admin_payments(text), public.tm_admin_payment(bigint), public.tm_admin_pay_review(bigint, boolean, text),
+  public.tm_admin_pay_methods(), public.tm_admin_pay_method_save(bigint, text, text, boolean), public.tm_admin_pay_method_delete(bigint), public.tm_admin_delete(text) from anon;
