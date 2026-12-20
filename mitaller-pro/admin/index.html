@@ -88,11 +88,15 @@ h3{font-size:15px;margin:20px 0 8px;color:var(--mute);font-weight:600}
 <body>
 <section class="login" id="login" hidden>
   <h1>Panel <span>Mi Taller</span></h1>
-  <p class="hint">Solo para el dueño del producto.</p>
+  <p class="hint">Solo para el dueño del producto. Entras con un código que llega a tu correo, sin contraseña.</p>
   <form id="loginForm" autocomplete="on">
-    <label for="email">Correo</label><input id="email" type="email" autocomplete="username" required>
-    <label for="pass">Contraseña</label><input id="pass" type="password" autocomplete="current-password" required>
-    <button class="btn primary wide" type="submit">Entrar</button>
+    <label for="email">Correo</label><input id="email" type="email" autocomplete="username" inputmode="email" required>
+    <div id="otpBox" hidden>
+      <p class="hint">Te mandamos un código de 6 números a tu correo. Revisa también la carpeta de spam.</p>
+      <label for="otp">Código</label><input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
+    </div>
+    <button class="btn primary wide" type="submit" id="loginBtn">Enviarme el código</button>
+    <button class="ghost" type="button" id="otherMail" hidden style="margin-top:10px">Usar otro correo</button>
     <p class="err" id="loginErr" role="alert"></p>
   </form>
 </section>
@@ -125,13 +129,17 @@ function toast(t) { const d = document.createElement('div'); d.className = 'toas
 
 /* ---- sesión (Supabase Auth con correo y contraseña) ---- */
 let ses = JSON.parse(localStorage.getItem('panel.ses') || 'null');
-async function auth(grant, body) {
-  const r = await fetch(`${CLOUD.url}/auth/v1/token?grant_type=${grant}`, { method: 'POST', headers: { apikey: CLOUD.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function authCall(path, body) {
+  const r = await fetch(`${CLOUD.url}/auth/v1/${path}`, { method: 'POST', headers: { apikey: CLOUD.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error_description || j.msg || 'error'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error_description || j.msg || 'error'), { status: r.status, code: j.error_code });
+  return j;
+}
+function keep(j) {
   ses = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in || 3600) * 1000 - 60e3 };
   localStorage.setItem('panel.ses', JSON.stringify(ses));
 }
+const auth = async (grant, body) => keep(await authCall(`token?grant_type=${grant}`, body));
 function logout() { ses = null; localStorage.removeItem('panel.ses'); showLogin(); }
 async function rpc(fn, args = {}) {
   if (!ses) throw new Error('sesion');
@@ -139,15 +147,34 @@ async function rpc(fn, args = {}) {
   const r = await fetch(`${CLOUD.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: CLOUD.key, Authorization: `Bearer ${ses.access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
   if (r.status === 401) { logout(); throw new Error('sesion'); }
   const j = await r.json();
-  if (j && j.ok === false && j.error === 'permiso') { logout(); $('#loginErr').textContent = 'Ese usuario no es dueño del panel.'; throw new Error('permiso'); }
+  if (j && j.ok === false && j.error === 'permiso') { logout(); $('#loginErr').textContent = 'Ese correo no es dueño del panel. Si es el tuyo, avísale a Claude para darte permiso.'; throw new Error('permiso'); }
   return j;
 }
-function showLogin() { $('#app').hidden = true; $('#login').hidden = false; $('#email').focus(); }
+function showLogin() { $('#app').hidden = true; $('#login').hidden = false; otpMode(false); $('#email').focus(); }
+/* Entrar con código al correo (Supabase Auth, OTP de 6 números) */
+let otpSent = false;
+function otpMode(on) {
+  otpSent = on; $('#otpBox').hidden = !on; $('#otherMail').hidden = !on; $('#email').readOnly = on;
+  $('#loginBtn').textContent = on ? 'Entrar' : 'Enviarme el código'; if (on) $('#otp').focus();
+}
+$('#otherMail').onclick = () => { otpMode(false); $('#otp').value = ''; $('#loginErr').textContent = ''; $('#email').focus(); };
 $('#loginForm').addEventListener('submit', async e => {
-  e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; $('#loginErr').textContent = '';
-  try { await auth('password', { email: $('#email').value.trim(), password: $('#pass').value }); $('#pass').value = ''; await start(); }
-  catch (err) { $('#loginErr').textContent = err.status === 400 ? 'Correo o contraseña incorrectos.' : err.message === 'permiso' ? 'Ese usuario no es dueño del panel.' : 'No hay conexión. Intenta de nuevo.'; }
-  finally { b.disabled = false; }
+  e.preventDefault(); const b = $('#loginBtn'); const email = $('#email').value.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return void ($('#loginErr').textContent = 'Escribe tu correo.');
+  b.disabled = true; $('#loginErr').textContent = '';
+  try {
+    if (!otpSent) { await authCall('otp', { email, create_user: true }); otpMode(true); }
+    else {
+      const token = $('#otp').value.replace(/\D/g, '');
+      if (token.length < 6) { $('#loginErr').textContent = 'Escribe el código de 6 números.'; return; }
+      keep(await authCall('verify', { type: 'email', email, token })); $('#otp').value = ''; otpMode(false); await start();
+    }
+  } catch (err) {
+    $('#loginErr').textContent = err.message === 'permiso' ? 'Ese correo no es dueño del panel.'
+      : err.status === 429 ? 'Pediste muchos códigos. Espera un minuto y vuelve a intentar.'
+      : otpSent && (err.status === 400 || err.status === 403) ? 'El código no es correcto o ya venció. Revisa el último correo o pide otro.'
+      : err.status ? 'No se pudo enviar el código. Intenta de nuevo en un rato.' : 'No hay conexión. Intenta de nuevo.';
+  } finally { b.disabled = false; }
 });
 $('#logout').onclick = logout;
 
@@ -186,10 +213,10 @@ function drawShops() {
   const count = k => k === 'todos' ? shops.length : shops.filter(s => cat(s) === k).length;
   const needle = q.toLowerCase().replace(/\s+/g, '');
   const list = shops.filter(s => (filter === 'todos' || cat(s) === filter) &&
-    (!needle || (s.name + s.phone + s.shop).toLowerCase().replace(/\s+/g, '').includes(needle)));
+    (!needle || (s.name + s.phone + s.shop + (s.email || '')).toLowerCase().replace(/\s+/g, '').includes(needle)));
   $('#main').innerHTML = `
     <div class="chips">${CATS.map(([k, t]) => `<button class="chip s-${k}" aria-pressed="${filter === k}" data-filter="${k}"><b>${count(k)}</b><small>${t}</small></button>`).join('')}</div>
-    <input class="search" type="search" placeholder="Buscar por nombre, WhatsApp o número" value="${esc(q)}" id="q">
+    <input class="search" type="search" placeholder="Buscar por nombre, WhatsApp, correo o número" value="${esc(q)}" id="q">
     <div class="list">${list.length ? list.map(s => `
       <button class="card" data-shop="${esc(s.shop)}">
         <div class="row"><h2>${esc(s.name || 'Sin nombre')}</h2><span class="pill s-${cat(s)}">${LABEL[cat(s)]}</span></div>
@@ -201,7 +228,7 @@ function drawShops() {
   const inp = $('#q'); inp.oninput = () => { q = inp.value; const pos = inp.selectionStart; drawShops(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
 }
 
-const ACTION = { codigo: g => `Código de ${g.kind === 'regalo' ? 'regalo' : 'venta'}: ${period(g.days)}`, regalo: g => `Regalo: ${period(g.days)}`, vida: () => 'Le diste de por vida', quitar_vida: () => 'Le quitaste de por vida', desbloqueo: () => 'Desbloqueaste sus códigos' };
+const ACTION = { clave: () => 'Le diste una contraseña temporal', codigo: g => `Código de ${g.kind === 'regalo' ? 'regalo' : 'venta'}: ${period(g.days)}`, regalo: g => `Regalo: ${period(g.days)}`, vida: () => 'Le diste de por vida', quitar_vida: () => 'Le quitaste de por vida', desbloqueo: () => 'Desbloqueaste sus códigos' };
 async function openShop(id) {
   const r = await rpc('tm_admin_shop', { p_shop: id }); if (!r.ok) return toast('No se encontró el taller');
   const s = r.shop, c = cat(s), dlg = $('#dlg');
@@ -211,6 +238,7 @@ async function openShop(id) {
     <dl class="facts">
       <dt>Licencia</dt><dd>${statusLine(s)}</dd>
       <dt>WhatsApp</dt><dd><a href="${wa}" target="_blank" rel="noopener">${phoneFmt(s.phone)}</a></dd>
+      <dt>Correo</dt><dd>${s.email ? esc(s.email) : 'Sin cuenta'}</dd>
       <dt>Número del taller</dt><dd>${esc(s.shop)}</dd>
       <dt>Creado</dt><dd>${fmtDate(s.created)}</dd>
       <dt>En la nube</dt><dd>${s.team ? `Sí, ${s.members} usuario${s.members === 1 ? '' : 's'} · último cambio ${fmtAgo(s.last_sync)}` : 'No (trabaja solo en su teléfono)'}</dd>
@@ -222,6 +250,8 @@ async function openShop(id) {
     <h3>De por vida</h3>
     ${s.lifetime ? `<button class="btn danger wide" data-life="0">Quitar de por vida</button><p class="hint">Vuelve a lo que tenía pagado o regalado; si ya pasó, queda vencido. Sus datos no se borran.</p>`
                  : `<button class="btn wide" data-life="1">Dar licencia de por vida</button><p class="hint">Para quienes trabajan contigo. Se la puedes quitar cuando quieras.</p>`}
+    ${s.email ? `<h3>Contraseña de su cuenta</h3><button class="btn wide" data-pass>Darle una contraseña temporal</button>
+      <p class="hint">Si olvidó la suya. Se la mandas por WhatsApp y él la cambia en Ajustes.</p><div id="tmpPass"></div>` : ''}
     ${s.blocked ? `<h3>Códigos bloqueados</h3><button class="btn wide" data-unblock>Desbloquear (falló 5 códigos)</button>` : ''}
     <h3>Historial</h3>
     ${r.log.length ? `<ul class="log">${r.log.map(g => `<li><span>${ACTION[g.action] ? ACTION[g.action](g) : esc(g.action)}${g.note ? ` · ${esc(g.note)}` : ''}</span><time>${fmtDate(g.at)}</time></li>`).join('')}</ul>` : '<p class="hint">Sin movimientos todavía.</p>'}
@@ -238,6 +268,14 @@ async function openShop(id) {
     if (!confirm(on ? `¿Dar licencia de por vida a ${s.name}?` : `¿Quitar la licencia de por vida a ${s.name}?`)) return;
     done(await rpc('tm_admin_lifetime', { p_shop: id, p_on: on, p_note: $('#note').value.trim() }), on ? 'Ahora es de por vida' : 'Se quitó de por vida');
   });
+  const pb = dlg.querySelector('[data-pass]'); if (pb) pb.onclick = async () => {
+    if (!confirm(`¿Cambiar la contraseña de ${s.name} por una temporal? La que tiene deja de servir.`)) return;
+    const r = await rpc('tm_admin_reset_pass', { p_shop: id }); if (!r.ok) return toast('No se pudo');
+    const msg = `Hola, esta es tu contraseña temporal de Mi Taller: ${r.password}\nEntra con tu correo ${s.email} y cámbiala en Ajustes > Cuenta.`;
+    $('#tmpPass').innerHTML = `<div class="codebox"><small class="hint">Contraseña temporal. Cópiala ahora: no se vuelve a mostrar.</small><b>${esc(r.password)}</b>
+      <div class="stack"><button class="btn" id="cpPass">Copiar</button><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/${s.phone}?text=${encodeURIComponent(msg)}">Enviar por WhatsApp</a></div></div>`;
+    $('#cpPass').onclick = () => navigator.clipboard.writeText(r.password).then(() => toast('Copiado'), () => toast('Mantén presionada la contraseña para copiarla'));
+  };
   const ub = dlg.querySelector('[data-unblock]'); if (ub) ub.onclick = async () => done(await rpc('tm_admin_unblock', { p_shop: id }), 'Desbloqueado');
 }
 $('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });

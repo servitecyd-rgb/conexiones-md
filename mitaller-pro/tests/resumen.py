@@ -5,7 +5,7 @@ import sys as _s; _s.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
 A=pathlib.Path(str(pathlib.Path(__file__).resolve().parent.parent/'app')); URL='https://mitaller.conexionesmd.app/index.html'
 async def welcome_pass(pg, kind='celulares', money='usd_bs'):
     await pg.wait_for_selector('#lock .kinds'); await pg.click(f'.kind input[value={kind}] + span'); await pg.click('#lock button.primary')
-    await pg.fill('#lock [name=name]','Taller Prueba'); await pg.fill('#lock [name=phone]','300 555 0101'); await pg.select_option('#lock [name=money]',money); await pg.click('#lock button.primary')
+    await pg.fill('#lock [name=name]','Taller Prueba'); await pg.fill('#lock [name=phone]','300 555 0101'); await pg.fill('#lock [name=email]','dueno@ejemplo.com'); await pg.fill('#lock [name=pass]','clave123'); await pg.select_option('#lock [name=money]',money); await pg.click('#lock button.primary')
     await pg.wait_for_selector('#lock [name=an]')
 
 async def main():

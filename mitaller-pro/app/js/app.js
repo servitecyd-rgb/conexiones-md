@@ -23,7 +23,7 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.5. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+    <p class="hint">Versión 2.6. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
   if (!isAdmin()) return h`${licSettings()}${common}`;
   return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}
@@ -100,7 +100,7 @@ function userSheet(id) {
 }
 
 const appActions = {
-  rate: () => rateSheet(), csv: () => exportCsv(), license: () => licenseSheet(),
+  rate: () => rateSheet(), csv: () => exportCsv(), license: () => licenseSheet(), account: () => accountSheet(),
   biz() {
     const c = S.cfg;
     sheet('Tu negocio', h`${field('Nombre', 'name', c.name)}${field('Dirección', 'address', c.address)}${field('WhatsApp o teléfono', 'phone', c.phone)}${field('Horario', 'hours', c.hours)}${field('Garantía usual (meses)', 'warranty', c.warranty, 'type="number" min="0" max="24"')}
@@ -393,16 +393,46 @@ const localStorageSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e
 
 /* Primera vez: administrador, técnico principal y, si quiere, el segundo técnico */
 function welcome() {
-  gate(h`<h2>Bienvenido</h2><p class="hint">Elige tu tipo de taller. La app se ajusta a tu trabajo y lo puedes cambiar después.</p>
-    <div class="kinds">${Object.entries(TALLERES).map(([k, t]) => h`<label class="kind"><input type="radio" name="kind" value="${k}"><span>${icon(t.icon)}<b>${t.label}</b><small>${t.hint}</small></span></label>`)}</div>
-    <button class="btn primary wide">Continuar</button>${connectLink()}`,
+  const back = lic && lic.email; // entró con su cuenta pero su taller no estaba en la nube
+  const f = gate(h`<h2>${back ? 'Hola de nuevo' : 'Bienvenido'}</h2>
+    ${back ? h`<p class="hint">Entraste con <b>${lic.email}</b> y sigues con tu misma licencia. Tus órdenes estaban solo en el otro teléfono; para no perderlas otra vez, sube tu taller a la nube en Ajustes.</p>` : ''}
+    <p class="hint">Elige tu tipo de taller. La app se ajusta a tu trabajo y lo puedes cambiar después.</p>
+    <div class="kinds">${Object.entries(TALLERES).map(([k, t]) => h`<label class="kind"><input type="radio" name="kind" value="${k}" ${k === S.cfg.template && back ? raw('checked') : ''}><span>${icon(t.icon)}<b>${t.label}</b><small>${t.hint}</small></span></label>`)}</div>
+    <button class="btn primary wide">Continuar</button>
+    ${back ? '' : h`<button type="button" class="btn wide" data-login>Ya tengo cuenta: entrar</button>`}${connectLink()}`,
     async (d, f) => {
       if (!d.kind) return void ($('.err', f).textContent = 'Toca el tipo de taller que tienes.');
       S.cfg.template = d.kind; S.cfg.warranty = TALLERES[d.kind].warranty; applyShop(); bizStep();
     });
+  const b = f.querySelector('[data-login]'); if (b) b.onclick = accountLogin;
+}
+/* El dueño entra a su taller desde otro teléfono con su correo y contraseña */
+function accountLogin() {
+  gate(h`<h2>Entrar a mi taller</h2><p class="hint">Escribe el correo y la contraseña con que creaste tu taller. Necesitas internet.</p>
+    ${field('Correo', 'email', '', 'type="email" autocomplete="email" autocapitalize="off" inputmode="email"')}
+    ${field('Contraseña', 'pass', '', 'type="password" autocomplete="current-password"')}
+    <button class="btn primary wide">Entrar</button><button type="button" class="link" data-back>Atrás</button>
+    <p class="hint">¿Olvidaste la contraseña? <a href="${passLink()}" target="_blank" rel="noopener">Escríbenos por WhatsApp</a>.</p>`,
+    async (d, f) => {
+      const err = m => { $('.err', f).textContent = m; };
+      if (!validEmail(d.email) || !d.pass) return err('Escribe tu correo y tu contraseña.');
+      const btn = $('button.primary', f); btn.disabled = true; btn.textContent = 'Entrando…';
+      let r;
+      try { r = await rpc('tm_sign_in', { p_email: d.email.trim(), p_pass: d.pass }); } catch (e) { r = null; }
+      btn.disabled = false; btn.textContent = 'Entrar';
+      if (!r) return err('No hay internet. Conéctate e intenta de nuevo.');
+      if (!r.ok) return err(r.error === 'bloqueado' ? 'Muchos intentos. Espera 15 minutos e intenta de nuevo.' : 'Correo o contraseña incorrectos.');
+      lic = { id: 'lic', shop: r.shop, email: r.email }; await applyLicense(r.license);
+      Object.assign(S.cfg, { name: r.name || S.cfg.name, phone: r.phone ? '+' + r.phone : S.cfg.phone });
+      if (r.team) { // su taller está en la nube: se une y baja todo; luego entra con su nombre y PIN
+        S.cfg.setupDone = true; await joinShop(r.code, r.members); signIn();
+        return toast('Entraste. Elige tu nombre y escribe tu PIN');
+      }
+      await saveCfg(); welcome();
+    }).querySelector('[data-back]').onclick = welcome;
 }
 function bizStep() {
-  const c = S.cfg;
+  const c = S.cfg, hasAcc = !!(lic && lic.email);
   gate(h`<h2>Tu taller</h2><p class="hint">Estos datos salen en los recibos y mensajes.</p>
     ${field('Nombre del taller', 'name', c.name === 'Mi taller' ? '' : c.name, 'placeholder="Taller El Rápido" autocomplete="off"')}
     ${field('WhatsApp del taller', 'phone', c.phone, 'type="tel" placeholder="300 000 0000"')}
@@ -410,8 +440,11 @@ function bizStep() {
     ${select('¿En qué moneda cobras?', 'money', Object.entries(MONEY).map(([k, m]) => [k, m.label]), c.money)}
     <h3>Color de tu app</h3>
     <div class="swatches">${Object.entries(BRAND_COLORS).map(([k, [dark]]) => h`<label><input type="radio" name="color" value="${k}" ${k === c.color ? raw('checked') : ''}><span style="background:${dark}" title="${cap(k)}"></span></label>`)}</div>
-    <p class="hint">Para crear el taller necesitas internet, solo esta vez. Empiezas con 15 días de prueba gratis.</p>
-    <button class="btn primary wide">Crear mi taller</button><button type="button" class="link" data-back>Atrás</button>`,
+    ${hasAcc ? '' : h`<h3>Tu cuenta</h3><p class="hint">Con tu correo y contraseña entras a tu taller desde otro teléfono si cambias o pierdes este.</p>
+      ${field('Correo', 'email', '', 'type="email" autocomplete="email" autocapitalize="off" inputmode="email" placeholder="tucorreo@gmail.com"')}
+      ${field('Contraseña (mínimo 6)', 'pass', '', 'type="password" autocomplete="new-password"')}`}
+    <p class="hint">${hasAcc ? 'Necesitas internet un momento.' : 'Para crear el taller necesitas internet, solo esta vez. Empiezas con 15 días de prueba gratis.'}</p>
+    <button class="btn primary wide">${hasAcc ? 'Continuar' : 'Crear mi taller'}</button><button type="button" class="link" data-back>Atrás</button>`,
     async (d, f) => {
       const err = m => { $('.err', f).textContent = m; };
       if (!d.name.trim()) return err('Escribe el nombre de tu taller.');
@@ -419,14 +452,17 @@ function bizStep() {
       applyShop();
       const phone = Calc.waPhone(c.phone);
       if (phone.length < 10 || phone.length > 15) return err('Escribe el WhatsApp del taller con todos sus números.');
+      if (!hasAcc && !validEmail(d.email)) return err('Escribe tu correo. Con él entras a tu taller desde otro teléfono.');
+      if (!hasAcc && d.pass.length < 6) return err('La contraseña necesita mínimo 6 letras o números.');
       // Aquí se crea el taller: se registra en el servidor y arranca la prueba (un WhatsApp, una prueba)
       const btn = $('button.primary', f), label = btn.textContent;
       btn.textContent = 'Creando tu taller…'; btn.disabled = true;
       let r;
-      try { r = await registerShop(phone, c.name); } catch (e) { r = null; }
+      try { r = hasAcc ? await registerShop(phone, c.name) : await registerShop(phone, c.name, d.email.trim(), d.pass); } catch (e) { r = null; }
       btn.textContent = label; btn.disabled = false;
       if (!r) return err('No hay internet. Para crear el taller necesitas conexión solo esta vez; después funciona sin internet.');
-      if (!r.ok) return err(r.error === 'telefono' ? 'Revisa el número de WhatsApp.' : 'No se pudo crear el taller. Intenta de nuevo.');
+      if (!r.ok) return err({ telefono: 'Revisa el número de WhatsApp.', correo: 'Revisa el correo.', clave: 'La contraseña necesita mínimo 6 letras o números.',
+        correo_existe: 'Ese correo ya tiene un taller. Vuelve atrás y toca «Ya tengo cuenta: entrar».' }[r.error] || 'No se pudo crear el taller. Intenta de nuevo.');
       c.setupDone = true; await saveCfg(); setup();
     }).querySelector('[data-back]').onclick = welcome;
   $('#lock').querySelectorAll('[name=color]').forEach(r => r.onchange = () => { c.color = r.value; applyBrand(); }); // vista previa del color

@@ -27,7 +27,7 @@ assert reg('tallerc1', '573009999999')['license']['status'] == 'prueba'  # otro 
 print('a registro con WhatsApp; un mismo número no abre otra prueba')
 
 # ---- reloj manipulado: el servidor solo usa su propia hora
-for fn, args in [('tm_register', 'text, text, text'), ('tm_license', 'text'), ('tm_activate', 'text, text')]:
+for fn, args in [('tm_register', 'text, text, text, text, text'), ('tm_sign_in', 'text, text'), ('tm_license', 'text'), ('tm_activate', 'text, text')]:
     got = sql("select pg_get_function_identity_arguments(%s::regprocedure)", f'public.{fn}({args})')[0][0]
     assert 'bigint' not in got and 'timestamp' not in got, (fn, got)    # el teléfono no tiene cómo mandar su hora
 shift('tallera1', 14); assert lic('tallera1')['status'] == 'prueba' and near(lic('tallera1')['ends'], now() + DAY)

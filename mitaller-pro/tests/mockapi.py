@@ -1,6 +1,6 @@
 # Imita la API REST de Supabase (/rest/v1/rpc/...) contra la base local, con el rol "anon" como en la nube
 import json, psycopg
-ARGS={'tm_register':['p_shop','p_phone','p_name'],'tm_license':['p_shop'],'tm_activate':['p_shop','p_code'],
+ARGS={'tm_register':['p_shop','p_phone','p_name','p_email','p_pass'],'tm_sign_in':['p_email','p_pass'],'tm_change_pass':['p_email','p_old','p_new'],'tm_admin_reset_pass':['p_shop'],'tm_license':['p_shop'],'tm_activate':['p_shop','p_code'],
       'tm_create_team':['p_shop','p_members'],'tm_connect':['p_code'],'tm_login':['p_code','p_member','p_pin'],'tm_new_code':['p_token'],
       'tm_sync':['p_token','p_changes','p_since'],'tm_photo':['p_token','p_id'],'tm_save_member':['p_token','p_member'],
       'tm_admin_list':[],'tm_admin_shop':['p_shop'],'tm_admin_gift':['p_shop','p_days','p_note'],'tm_admin_lifetime':['p_shop','p_on','p_note'],

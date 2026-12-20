@@ -16,7 +16,7 @@ async def phone(b):
     await pg.goto(URL); return pg
 async def welcome(pg,kind,money,name='Taller El Rápido',color='naranja'):
     await pg.click(f'.kind input[value={kind}] + span'); await pg.click('#lock button.primary')
-    await pg.fill('#lock [name=name]',name); await pg.fill('#lock [name=phone]','300 123 4567'); await pg.select_option('#lock [name=money]',money)
+    await pg.fill('#lock [name=name]',name); await pg.fill('#lock [name=phone]','300 123 4567'); await pg.fill('#lock [name=email]','dueno@ejemplo.com'); await pg.fill('#lock [name=pass]','clave123'); await pg.select_option('#lock [name=money]',money)
     await pg.click(f'.swatches input[value={color}] + span'); await pg.click('#lock button.primary')
     for k,v in [('an','Marta'),('ap','1111'),('tn','Pedro'),('tp','2222')]: await pg.fill(f'#lock [name={k}]',v)
     await pg.click('#lock button.primary')

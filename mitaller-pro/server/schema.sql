@@ -19,6 +19,10 @@ create index licenses_phone on app.licenses (phone);
 create table app.activation_codes (code_hash text primary key, days int not null check (days in (15, 30, 180, 365)), note text not null default '',
   kind text not null default 'venta' check (kind in ('venta', 'regalo')),
   created_at timestamptz not null default now(), used_at timestamptz, used_by text);
+-- Cuenta del taller: correo y contraseña para entrar desde otro teléfono (sin código de verificación, por decisión del dueño).
+-- Un correo = un taller. La contraseña se guarda cifrada (bcrypt); 5 intentos fallidos bloquean 15 minutos.
+create table app.accounts (email text primary key, pass_hash text not null, shop_id text not null unique references app.licenses (shop_id),
+  fails int not null default 0, locked_until timestamptz, created_at timestamptz not null default now());
 -- Dueños del producto: los únicos que entran al panel. Se identifican por su usuario de Supabase Auth (no por correo).
 create table app.owners (user_id uuid primary key, note text not null default '', created_at timestamptz not null default now());
 -- Historial de cada taller: códigos usados, regalos, de por vida puesto y quitado
@@ -54,6 +58,7 @@ alter table app.history enable row level security;
 alter table app.licenses enable row level security;
 alter table app.activation_codes enable row level security;
 alter table app.owners enable row level security;
+alter table app.accounts enable row level security;
 alter table app.license_log enable row level security;
 
 create function app.keep_history() returns trigger language plpgsql set search_path = '' as $$
@@ -125,15 +130,25 @@ $$;
 create function app.norm_phone(p text) returns text language sql immutable set search_path = '' as $$
   select regexp_replace(coalesce(p, ''), '\D', '', 'g');
 $$;
+create function app.norm_email(p text) returns text language sql immutable set search_path = '' as $$
+  select lower(btrim(coalesce(p, '')));
+$$;
 
 /* Se llama al crear el taller (por eso pide internet una vez). Un WhatsApp solo tiene una prueba:
    si ya la usó, el taller se crea igual pero sin prueba, listo para activar con un código. */
-create function public.tm_register(p_shop text, p_phone text, p_name text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_phone text := app.norm_phone(p_phone); v_repeat boolean;
+create function public.tm_register(p_shop text, p_phone text, p_name text default '', p_email text default null, p_pass text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_phone text := app.norm_phone(p_phone); v_email text := app.norm_email(p_email); v_repeat boolean; v_owner text;
 begin
   if coalesce(p_shop, '') !~ '^[a-z0-9]{6,40}$' then return jsonb_build_object('ok', false, 'error', 'taller'); end if;
   if length(v_phone) not between 10 and 15 then return jsonb_build_object('ok', false, 'error', 'telefono'); end if;
+  if p_email is not null then  -- la app nueva siempre manda cuenta; las pruebas y talleres viejos no
+    if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 120 then return jsonb_build_object('ok', false, 'error', 'correo'); end if;
+    if length(coalesce(p_pass, '')) < 6 or length(p_pass) > 72 then return jsonb_build_object('ok', false, 'error', 'clave'); end if;
+  end if;
   perform pg_advisory_xact_lock(7003); -- dos registros del mismo número a la vez no sacan dos pruebas
+  select shop_id into v_owner from app.accounts where email = v_email;
+  if v_owner is not null and v_owner <> p_shop then return jsonb_build_object('ok', false, 'error', 'correo_existe'); end if;
   if not exists (select 1 from app.licenses where shop_id = p_shop) then
     -- freno contra quien quiera llenar la base de registros falsos
     if (select count(*) from app.licenses where created_at > now() - interval '1 hour') >= 300 then
@@ -141,7 +156,32 @@ begin
     v_repeat := exists (select 1 from app.licenses where phone = v_phone);
     insert into app.licenses (shop_id, phone, name, trial) values (p_shop, v_phone, left(coalesce(p_name, ''), 80), not v_repeat);
   end if;
-  return jsonb_build_object('ok', true, 'license', app.license_json(p_shop));
+  if p_email is not null and v_owner is null and not exists (select 1 from app.accounts where shop_id = p_shop) then
+    insert into app.accounts (email, pass_hash, shop_id) values (v_email, extensions.crypt(p_pass, extensions.gen_salt('bf')), p_shop);
+  end if;
+  return jsonb_build_object('ok', true, 'license', app.license_json(p_shop),
+    'email', (select a.email from app.accounts a where a.shop_id = p_shop));
+end $$;
+
+/* Entrar a un taller desde otro teléfono con su correo y contraseña. Si el taller está en la nube, se genera un código
+   nuevo del taller (los teléfonos ya conectados siguen) y con él este teléfono se une; luego cada quien entra con su PIN. */
+create function public.tm_sign_in(p_email text, p_pass text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a app.accounts; l app.licenses; t app.teams; v_code text;
+begin
+  select * into a from app.accounts where email = app.norm_email(p_email) for update;
+  if a.email is null then return jsonb_build_object('ok', false, 'error', 'clave'); end if; -- mismo error: no revela qué correos existen
+  if a.locked_until > now() then return jsonb_build_object('ok', false, 'error', 'bloqueado'); end if;
+  if a.pass_hash <> extensions.crypt(coalesce(p_pass, ''), a.pass_hash) then
+    update app.accounts set fails = case when fails >= 4 then 0 else fails + 1 end,
+      locked_until = case when fails >= 4 then now() + interval '15 minutes' end where email = a.email;
+    return jsonb_build_object('ok', false, 'error', 'clave');
+  end if;
+  update app.accounts set fails = 0, locked_until = null where email = a.email;
+  select * into l from app.licenses where shop_id = a.shop_id;
+  select * into t from app.teams where shop_id = a.shop_id;
+  if t.id is not null then v_code := app.new_team_code(t.id); end if;
+  return jsonb_build_object('ok', true, 'shop', l.shop_id, 'name', l.name, 'phone', l.phone, 'email', a.email, 'license', app.license_json(l.shop_id),
+    'team', t.id is not null, 'code', v_code, 'members', case when t.id is not null then app.members_json(t.id) end);
 end $$;
 
 /* Cuántos días le quedan, con la hora del servidor */
@@ -368,6 +408,7 @@ create function app.is_owner() returns boolean language sql stable set search_pa
 $$;
 create function app.owner_row(l app.licenses) returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('shop', l.shop_id, 'name', l.name, 'phone', l.phone, 'created', app.ms(l.created_at),
+    'email', (select a.email from app.accounts a where a.shop_id = l.shop_id),
     'trial', l.trial, 'lifetime', l.lifetime, 'paid_until', app.ms(l.paid_until),
     'ends', case when l.lifetime then null else app.ms(app.license_end(l)) end,
     'status', case when l.lifetime then 'vida' when now() >= app.license_end(l) then 'vencida' when l.paid_until > now() then 'activa' else 'prueba' end,
@@ -422,6 +463,32 @@ begin
   insert into app.license_log (shop_id, action) values (p_shop, 'desbloqueo');
   return public.tm_admin_shop(p_shop);
 end $$;
+/* Si un cliente olvidó su contraseña: el dueño le da una temporal (se ve una sola vez) y él la cambia después. */
+create function public.tm_admin_reset_pass(p_shop text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v text := lower(app.random_code());
+begin
+  if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
+  v := substr(v, 1, 4) || '-' || substr(v, 5, 4);
+  update app.accounts set pass_hash = extensions.crypt(v, extensions.gen_salt('bf')), fails = 0, locked_until = null where shop_id = p_shop;
+  if not found then return jsonb_build_object('ok', false, 'error', 'cuenta'); end if;
+  insert into app.license_log (shop_id, action) values (p_shop, 'clave');
+  return jsonb_build_object('ok', true, 'password', v);
+end $$;
+/* El cliente cambia su contraseña desde Ajustes (con la actual). */
+create function public.tm_change_pass(p_email text, p_old text, p_new text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare a app.accounts;
+begin
+  if length(coalesce(p_new, '')) < 6 or length(p_new) > 72 then return jsonb_build_object('ok', false, 'error', 'clave_nueva'); end if;
+  select * into a from app.accounts where email = app.norm_email(p_email) for update;
+  if a.email is null or a.locked_until > now() then return jsonb_build_object('ok', false, 'error', case when a.email is null then 'clave' else 'bloqueado' end); end if;
+  if a.pass_hash <> extensions.crypt(coalesce(p_old, ''), a.pass_hash) then
+    update app.accounts set fails = case when fails >= 4 then 0 else fails + 1 end,
+      locked_until = case when fails >= 4 then now() + interval '15 minutes' end where email = a.email;
+    return jsonb_build_object('ok', false, 'error', 'clave');
+  end if;
+  update app.accounts set pass_hash = extensions.crypt(p_new, extensions.gen_salt('bf')), fails = 0 where email = a.email;
+  return jsonb_build_object('ok', true);
+end $$;
 create function public.tm_admin_new_code(p_days int, p_kind text default 'venta', p_note text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
   if not app.is_owner() then return jsonb_build_object('ok', false, 'error', 'permiso'); end if;
@@ -447,13 +514,13 @@ do $$ begin
     execute 'revoke execute on all functions in schema app from anon, authenticated';
   end if;
 end $$;
-grant execute on function public.tm_register(text, text, text), public.tm_license(text), public.tm_activate(text, text),
+grant execute on function public.tm_register(text, text, text, text, text), public.tm_sign_in(text, text), public.tm_change_pass(text, text, text), public.tm_license(text), public.tm_activate(text, text),
   public.tm_create_team(text, jsonb), public.tm_connect(text), public.tm_login(text, text, text), public.tm_new_code(text),
   public.tm_sync(text, jsonb, bigint), public.tm_photo(text, text), public.tm_save_member(text, jsonb) to anon;
 -- El panel: solo usuarios con sesión iniciada (y cada función revisa que sea dueño). La app (anon) no las puede llamar.
 grant execute on function public.tm_admin_list(), public.tm_admin_shop(text), public.tm_admin_gift(text, int, text),
-  public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_new_code(int, text, text),
+  public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_reset_pass(text), public.tm_admin_new_code(int, text, text),
   public.tm_admin_codes() to authenticated;
 revoke execute on function public.tm_admin_list(), public.tm_admin_shop(text), public.tm_admin_gift(text, int, text),
-  public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_new_code(int, text, text),
+  public.tm_admin_lifetime(text, boolean, text), public.tm_admin_unblock(text), public.tm_admin_reset_pass(text), public.tm_admin_new_code(int, text, text),
   public.tm_admin_codes() from anon;

@@ -41,7 +41,7 @@ class Phone:
     async def biz(s, phone, name='Taller El Rápido'):
         pg = s.pg
         await pg.click('.kind input[value=motos] + span'); await pg.click('#lock button.primary')
-        await pg.fill('#lock [name=name]', name); await pg.fill('#lock [name=phone]', phone); await pg.select_option('#lock [name=money]', 'cop')
+        await pg.fill('#lock [name=name]', name); await pg.fill('#lock [name=phone]', phone); await pg.fill('#lock [name=email]', f'{s.name}@ejemplo.com'); await pg.fill('#lock [name=pass]', 'clave123'); await pg.select_option('#lock [name=money]', 'cop')
         await pg.click('#lock button.primary')
     async def users(s):
         pg = s.pg; await pg.wait_for_selector('#lock [name=an]')
@@ -185,4 +185,4 @@ async def main():
         print('de por vida: no vence; al quitarlo vuelve a vencida')
 
         print('errores:', errs); assert not errs; print('PRUEBA GRATIS OK'); await b.close()
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

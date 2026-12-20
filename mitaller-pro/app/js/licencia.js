@@ -6,19 +6,35 @@
 'use strict';
 const SALES_WA = '573242740776'; // WhatsApp de Mi Taller para comprar códigos
 const PLANS = [{ days: 30, name: 'Mensual', price: '10 US$ al mes' }, { days: 365, name: 'Anual', price: '70 US$ al año', note: 'ahorras 50 US$' }];
-let lic = null; // { id:'lic', shop, ends, paid, trial, tries, seen, checked }
+let lic = null; // { id:'lic', shop, email, ends, paid, trial, lifetime, tries, seen, checked }
 
 const saveLic = () => DB.putRaw('kv', lic);
 const licState = () => Calc.license(lic, Date.now());
 const blocked = () => licState().state === 'vencida';
 const registered = () => !!(lic && lic.ends);
 
-/* Crear el taller: se registra en el servidor. Lanza error si no hay internet. */
-async function registerShop(phone, name) {
+/* Crear el taller: se registra en el servidor con su cuenta (correo y contraseña). Lanza error si no hay internet. */
+async function registerShop(phone, name, email, pass) {
   if (!lic) { lic = { id: 'lic', shop: uid() }; await saveLic(); } // el mismo número de taller si hay que reintentar
-  const r = await rpc('tm_register', { p_shop: lic.shop, p_phone: phone, p_name: name });
-  if (r.ok) await applyLicense(r.license);
+  const r = await rpc('tm_register', { p_shop: lic.shop, p_phone: phone, p_name: name, ...(email ? { p_email: email, p_pass: pass } : {}) });
+  if (r.ok) { if (r.email) lic.email = r.email; await applyLicense(r.license); }
   return r;
+}
+const validEmail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || '').trim());
+const passLink = () => `https://wa.me/${SALES_WA}?text=${encodeURIComponent(`Hola, olvidé la contraseña de Mi Taller.${lic && lic.email ? ' Correo: ' + lic.email : ''}`)}`;
+/* Cambiar la contraseña de la cuenta del taller (Ajustes) */
+function accountSheet() {
+  sheet('Tu cuenta', h`<p>Con <b>${lic.email}</b> y tu contraseña entras a este taller desde otro teléfono: en la bienvenida toca <b>Ya tengo cuenta</b>.</p>
+    ${field('Contraseña actual', 'old', '', 'type="password" autocomplete="current-password"')}
+    ${field('Contraseña nueva (mínimo 6)', 'pass', '', 'type="password" autocomplete="new-password"')}
+    <p class="hint">Necesitas internet. ¿La olvidaste? <a href="${passLink()}" target="_blank" rel="noopener">Escríbenos por WhatsApp</a>.</p>`,
+    async (d, f) => {
+      if (!d.old || d.pass.length < 6) return fail(f, 'Escribe tu contraseña actual y una nueva de mínimo 6 letras o números.');
+      let r;
+      try { r = await rpc('tm_change_pass', { p_email: lic.email, p_old: d.old, p_new: d.pass }); } catch (e) { return fail(f, 'No hay conexión. Conéctate a internet e intenta de nuevo.'); }
+      if (!r.ok) return fail(f, { clave: 'La contraseña actual no es correcta.', bloqueado: 'Muchos intentos. Espera 15 minutos.', clave_nueva: 'La nueva necesita mínimo 6 letras o números.' }[r.error] || 'No se pudo cambiar.');
+      await record('Cambió la contraseña de la cuenta'); toast('Contraseña cambiada');
+    }, 'Cambiar contraseña');
 }
 // La hora solo avanza
 async function touchLic() {
@@ -95,15 +111,16 @@ function licBanner(route) {
 }
 function licSettings() {
   const st = licState();
-  if (st.lifetime) return h`<h3>Licencia</h3><button class="box" data-act="license">De por vida<small>No tienes que renovar. Número del taller: ${lic.shop}</small></button>`;
+  if (st.lifetime) return h`<h3>Licencia</h3><button class="box" data-act="license">De por vida<small>No tienes que renovar. Número del taller: ${lic.shop}</small></button>${accountBox()}`;
   const text = st.state === 'activa' ? `Activa hasta el ${dt(lic.ends)}` : st.state === 'vencida' ? endedText() : daysText(st.days) + ' de prueba gratis';
   const sub = st.state === 'activa' ? `Plan pagado. Quedan ${st.days} días` : 'Mensual 10 US$, anual 70 US$. Toca para activar';
-  return h`<h3>Licencia</h3><button class="box" data-act="license">${text}<small>${sub}${lic ? '. Número del taller: ' + lic.shop : ''}</small></button>`;
+  return h`<h3>Licencia</h3><button class="box" data-act="license">${text}<small>${sub}${lic ? '. Número del taller: ' + lic.shop : ''}</small></button>${accountBox()}`;
 }
 const blockedView = what => h`<div class="empty"><p>${endedText()} No se puede ${what}, pero todo lo anotado sigue aquí para verlo y exportarlo.</p><button class="btn primary" data-act="license">Activar la app</button></div>`;
 
 /* Lo que se puede hacer con la licencia vencida: ver, compartir y exportar */
-const READ_ONLY_OK = new Set(['receipt', 'wa', 'backup', 'csv', 'logout', 'theme', 'install', 'syncnow', 'connect', 'newcode', 'pin', 'license', 'rate', 'payhint']);
+const accountBox = () => lic && lic.email && isAdmin() ? h`<button class="box" data-act="account">Cuenta: ${lic.email}<small>Para entrar desde otro teléfono. Toca para cambiar la contraseña</small></button>` : '';
+const READ_ONLY_OK = new Set(['account', 'receipt', 'wa', 'backup', 'csv', 'logout', 'theme', 'install', 'syncnow', 'connect', 'newcode', 'pin', 'license', 'rate', 'payhint']);
 function guard(act) {
   if (!blocked() || READ_ONLY_OK.has(act)) return true;
   licenseSheet();

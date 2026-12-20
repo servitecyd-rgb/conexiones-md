@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); from mockapi import call, DSN
 OUT = pathlib.Path('/tmp/panel'); OUT.mkdir(exist_ok=True)
 PAGE = (HERE.parent / 'admin' / 'index.html').read_text()
-OWNER = str(uuid.uuid4()); EMAIL, PASS = 'dueno@ejemplo.com', 'clave-de-prueba'
+OWNER, STRANGER = str(uuid.uuid4()), str(uuid.uuid4()); EMAIL, CODE = 'dueno@ejemplo.com', '123456'
 def sql(q, *a):
     with psycopg.connect(DSN) as db: db.execute(q, a)
 sql('insert into app.owners (user_id) values (%s)', OWNER)
@@ -15,7 +15,7 @@ adm = lambda fn, body=None: call(fn, body or {}, OWNER)
 demo = [('demo0001', '573001000001', 'Celulares El Rayo'), ('demo0002', '573001000002', 'Moto Taller Los Pinos'),
         ('demo0003', '573001000003', 'TecniPC Express'), ('demo0004', '573001000004', 'Frío Total Aires'),
         ('demo0005', '573001000005', 'Bici Servicio Ruta 7'), ('demo0006', '573001000006', 'Electro Hogar Don Luis')]
-for shop, ph, name in demo: call('tm_register', {'p_shop': shop, 'p_phone': ph, 'p_name': name})
+for shop, ph, name in demo: call('tm_register', {'p_shop': shop, 'p_phone': ph, 'p_name': name, 'p_email': shop + '@ejemplo.com', 'p_pass': 'clave123'})
 code = adm('tm_admin_new_code', {'p_days': 365, 'p_kind': 'venta', 'p_note': 'Pagó anual por Nequi'})['code']
 assert call('tm_activate', {'p_shop': 'demo0001', 'p_code': code})['ok']
 adm('tm_admin_gift', {'p_shop': 'demo0003', 'p_days': 30, 'p_note': 'Ganó el concurso de diciembre'})
@@ -24,14 +24,18 @@ sql("update app.licenses set trial_started_at = now() - interval '20 days' where
 sql("update app.licenses set trial_started_at = now() - interval '9 days' where shop_id in ('demo0002', 'demo0006')")
 call('tm_create_team', {'p_shop': 'demo0001', 'p_members': [{'id': 'jefe0001', 'name': 'Jefe', 'role': 'admin', 'pin': '1234'}, {'id': 'tecn0001', 'name': 'Ana', 'role': 'tecnico', 'pin': '4321'}]})
 
-calls = []
+calls, sent = [], []
 def api(route):
     req = route.request; path = req.url.split('.supabase.co')[1]
+    b = json.loads(req.post_data or '{}')
+    if path.startswith('/auth/v1/otp'):
+        sent.append(b['email']); return route.fulfill(json={})
+    if path.startswith('/auth/v1/verify'):
+        if b.get('token') != CODE or b.get('type') != 'email': return route.fulfill(status=403, json={'error_code': 'otp_expired', 'msg': 'Token has expired or is invalid'})
+        who = OWNER if b['email'] == EMAIL else STRANGER
+        return route.fulfill(json={'access_token': 't-' + who, 'refresh_token': 'r-' + who, 'expires_in': 3600})
     if path.startswith('/auth/v1/token'):
-        b = json.loads(req.post_data or '{}')
-        if b.get('email') == EMAIL and b.get('password') == PASS or b.get('refresh_token') == 'r-' + OWNER:
-            return route.fulfill(json={'access_token': 't-' + OWNER, 'refresh_token': 'r-' + OWNER, 'expires_in': 3600})
-        return route.fulfill(status=400, json={'error_description': 'Invalid login credentials'})
+        who = b.get('refresh_token', '')[2:]; return route.fulfill(json={'access_token': 't-' + who, 'refresh_token': 'r-' + who, 'expires_in': 3600})
     fn = path.split('/rpc/')[1]; tok = req.headers.get('authorization', '')
     user = tok.split('t-', 1)[1] if tok.startswith('Bearer t-') else None
     calls.append(fn)
@@ -45,9 +49,13 @@ with sync_playwright() as p:
     pg.route('https://gdbpenudhqzubfhilicl.supabase.co/**', api)
     pg.route('https://panel.mitaller.test/', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
     pg.goto('https://panel.mitaller.test/')
-    pg.fill('#email', EMAIL); pg.fill('#pass', 'mala'); pg.click('text=Entrar')
-    pg.wait_for_selector('text=Correo o contraseña incorrectos.')
-    pg.fill('#pass', PASS); pg.screenshot(path=OUT / '1-entrar.png'); pg.click('text=Entrar')
+    # alguien con sesión que no es dueño: no entra
+    pg.fill('#email', 'otro@ejemplo.com'); pg.click('#loginBtn'); pg.wait_for_selector('#otp'); pg.fill('#otp', CODE); pg.click('#loginBtn')
+    pg.wait_for_selector('#loginErr:has-text("no es dueño")'); assert pg.locator('#app').is_hidden()
+    pg.fill('#email', EMAIL); pg.screenshot(path=OUT / '1-entrar.png'); pg.click('#loginBtn')
+    pg.wait_for_selector('#otp'); assert sent[-1] == EMAIL
+    pg.fill('#otp', '000000'); pg.click('#loginBtn'); pg.wait_for_selector('#loginErr:has-text("no es correcto")')
+    pg.fill('#otp', CODE); pg.screenshot(path=OUT / '1b-codigo.png'); pg.click('#loginBtn')
     pg.wait_for_selector('.card'); assert pg.locator('.card').count() == 6
     chip = lambda k: pg.locator(f'[data-filter={k}] b').inner_text()
     assert [chip(k) for k in ('todos', 'pagando', 'prueba', 'regalo', 'vida', 'vencida')] == ['6', '1', '2', '1', '1', '1']
@@ -61,6 +69,10 @@ with sync_playwright() as p:
     pg.fill('#note', 'Concurso de Instagram'); pg.click('[data-gift="30"]')
     pg.wait_for_selector('dialog[open] .pill.s-regalo'); pg.wait_for_selector('dialog[open] >> text=Regalo: 1 mes · Concurso de Instagram')
     pg.screenshot(path=OUT / '4-regalo-hecho.png')
+    # contraseña temporal para el cliente que olvidó la suya
+    pg.click('[data-pass]'); pg.wait_for_selector('#tmpPass b'); tmp = pg.locator('#tmpPass b').inner_text()
+    assert call('tm_sign_in', {'p_email': 'demo0005@ejemplo.com', 'p_pass': tmp})['ok'] and not call('tm_sign_in', {'p_email': 'demo0005@ejemplo.com', 'p_pass': 'clave123'})['ok']
+    pg.screenshot(path=OUT / '4b-clave-temporal.png', full_page=True)
     pg.click('[data-close]')
     # de por vida: dar y quitar
     pg.click('text=Moto Taller Los Pinos'); pg.click('text=Dar licencia de por vida'); pg.wait_for_selector('dialog[open] .pill.s-vida')
