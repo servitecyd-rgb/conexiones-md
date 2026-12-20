@@ -2,7 +2,7 @@
 # Antes: ./server/local_reset.sh
 import sys, time, hashlib, psycopg
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent)); from mockapi import call, DSN
-C = 'PRUEBA-1234'; h = lambda p: hashlib.sha256(('conexiones:' + p).encode()).hexdigest()
+h = lambda p: hashlib.sha256(('conexiones:' + p).encode()).hexdigest()
 now = lambda: int(time.time() * 1000); DAY = 864e5; MIN = 60e3
 def sql(q, *a):
     with psycopg.connect(DSN) as db:
@@ -74,9 +74,9 @@ print('c 5 intentos fallidos bloquean; el dueño puede desbloquear')
 # ---- (e) escritura con prueba vencida: el servidor no guarda, pero no se pierde
 m = lambda i, n, role: {'id': i, 'name': n, 'role': role, 'weights': [1, 1, 1], 'sales': False, 'pin': h(i * 4)}
 reg('nube01', '573111111111')
-r = call('tm_setup', {'p_code': C, 'p_members': [m('a', 'Ana', 'admin'), m('b', 'Luis', 'tecnico')], 'p_shop': 'nube01'})
-assert r['ok'] and sql('select shop_id from app.team') == [('nube01',)]
-A, B = [call('tm_login', {'p_code': C, 'p_member': i, 'p_pin': h(i * 4)})['token'] for i in 'ab']
+r = call('tm_create_team', {'p_shop': 'nube01', 'p_members': [m('aaaa', 'Ana', 'admin'), m('bbbb', 'Luis', 'tecnico')]})
+assert r['ok'] and sql("select shop_id from app.teams") == [('nube01',)]; C = r['code']
+A, B = [call('tm_login', {'p_code': C, 'p_member': i, 'p_pin': h(i * 4)})['token'] for i in ['aaaa', 'bbbb']]
 sync = lambda t, ch=(), since=0: call('tm_sync', {'p_token': t, 'p_changes': list(ch), 'p_since': since})
 ch = lambda s, i, d: {'store': s, 'id': i, 'data': d, 'base_rev': 0, 'deleted': False}
 r = sync(A, [ch('orders', 'o1', {'priceCents': 100})])

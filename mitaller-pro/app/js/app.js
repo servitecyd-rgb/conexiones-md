@@ -23,16 +23,17 @@ function viewSettings() {
     <button class="btn wide" data-act="pin">Cambiar mi PIN</button>
     <button class="btn wide" data-act="logout">Cambiar de usuario</button>
     <button class="btn wide" data-act="theme">${c.theme === 'claro' ? 'Usar tema oscuro' : 'Usar tema claro (para el sol)'}</button>
-    <p class="hint">Versión 2.3. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
+    <p class="hint">Versión 2.4. ${connected() ? 'Sincronizado con el taller.' : 'Los datos se guardan solo en este teléfono.'}</p>`;
   if (!isAdmin()) return h`${licSettings()}${common}`;
   return h`${licSettings()}<h3>Usuarios y porcentajes</h3>
     ${S.users.map(u => h`<button class="row" data-act="edituser" data-id="${u.id}"><span class="grow"><b>${u.name}</b><small>${u.role === 'admin' ? 'Administrador, ve todo' : shareText(u)}${u.active === false ? '. Desactivado' : ''}</small></span></button>`)}
     <button class="btn wide" data-act="newuser">Agregar usuario</button>
     <h3>Sincronización</h3>
     ${connected() ? h`<p class="hint">${c && cloud.at ? 'Última vez: ' + dtime(cloud.at) : 'Todavía no se ha sincronizado.'}</p>
-      <div class="box">${cloud.code}<small>Código del taller. Escríbelo en los otros teléfonos y no lo compartas con nadie más.</small></div>
-      <button class="btn wide" data-act="syncnow">Sincronizar ahora</button>`
-      : h`<p class="hint">Este teléfono todavía no está conectado con los otros.</p><button class="btn primary wide" data-act="connect">Conectar con el taller</button>`}
+      <div class="box code">${cloud.code}<small>Código del taller. Escríbelo en los otros teléfonos y no lo compartas con nadie más.</small></div>
+      <button class="btn wide" data-act="syncnow">Sincronizar ahora</button>
+      <button class="btn wide" data-act="newcode">Cambiar el código (si alguien más lo conoce)</button>`
+      : h`<p class="hint">Este teléfono todavía no está conectado con los otros.</p><button class="btn primary wide" data-act="connect">Conectar con la nube</button>`}
     <h3>Tu negocio</h3><button class="box" data-act="biz">${c.name}<small>${[c.address, c.phone].filter(Boolean).join('. ') || 'Toca para poner tus datos'}</small></button>
     <h3>Tipo de taller</h3><button class="box" data-act="kind">${T().label}<small>${T().hint}</small></button>
     <h3>Moneda</h3><button class="box" data-act="currency">${money_().label}<small>Los precios se ven y se anotan en esta moneda</small></button>
@@ -126,6 +127,7 @@ const appActions = {
   },
   newuser: () => userSheet(), edituser: id => userSheet(id),
   logout: () => signIn(), connect: () => cloudSheet(),
+  newcode: () => confirmSheet('Cambiar el código', 'El código actual deja de servir para conectar teléfonos nuevos. Los que ya están conectados siguen funcionando.', 'Cambiar', newCode),
   async syncnow() { await syncNow(); render(); toast(netState === 'ok' ? 'Sincronizado' : 'Sin conexión. Se intenta de nuevo sola'); },
   async backup() {
     const data = { app: 'conexiones-taller', version: 1, at: Date.now() };
@@ -367,7 +369,7 @@ async function cloudEnter(u, pinHash, f) {
   let r;
   try { r = await loginMember(cloud.code, u.id, pinHash); }
   catch (e) { return no(cred ? 'PIN incorrecto' : 'La primera vez en este teléfono necesitas internet.'); }
-  if (!r.ok) return no({ pin: 'PIN incorrecto', bloqueado: 'Muchos intentos. Espera 5 minutos.', inactivo: 'Este usuario está desactivado.' }[r.error] || 'No se pudo entrar.');
+  if (!r.ok) return no({ codigo: 'El código del taller cambió. Pídele el nuevo al administrador y conéctate otra vez.', pin: 'PIN incorrecto', bloqueado: 'Muchos intentos. Espera 5 minutos.', inactivo: 'Este usuario está desactivado.' }[r.error] || 'No se pudo entrar.');
   localStorageSet('ultimo', u.id); enter(u);
 }
 

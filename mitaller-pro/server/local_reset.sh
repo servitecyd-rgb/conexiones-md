@@ -1,8 +1,8 @@
 #!/bin/sh
-# Base local desechable, idéntica a la de la nube, para probar. Código del taller: PRUEBA-1234
+# Base local desechable, idéntica a la de la nube, para probar. Los talleres se crean desde la app (tm_create_team).
 set -e
 cd /tmp
+pg_isready -q 2>/dev/null || service postgresql start >/dev/null 2>&1 || true
 su postgres -c "dropdb --if-exists taller && createdb taller"
 su postgres -c "psql -q -d taller -c \"do \\\$\\\$ begin create role anon nologin; exception when duplicate_object then null; end \\\$\\\$; alter user postgres password 'local';\""
-su postgres -c "psql -q -v ON_ERROR_STOP=1 -d taller" < "$(dirname "$0")/schema.sql"
-su postgres -c "psql -q -d taller -c \"insert into app.team(code_hash) values (extensions.crypt('PRUEBA1234', extensions.gen_salt('bf')))\""
+su postgres -c "psql -q -v ON_ERROR_STOP=1 -d taller" < "$(dirname "$(readlink -f "$0")")/schema.sql"

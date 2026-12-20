@@ -156,9 +156,9 @@ async def main():
 
         # ---- taller en la nube: vencido, lo anotado sin internet espera y sube al activar
         c = await Phone('tel2').start(b); await c.biz('300 765 4321'); await c.users(); shop2 = await c.ev('lic.shop')
-        await c.go('ajustes'); await c.pg.click('[data-act=connect]'); await c.pg.fill('dialog [name=code]', 'prueba-1234'); await c.pg.click('dialog footer .btn'); await c.pg.wait_for_selector('dialog[open]', state='hidden')
+        await c.go('ajustes'); await c.pg.click('[data-act=connect]'); await c.pg.click('dialog #create'); await c.pg.wait_for_selector('dialog[open] .box.code'); await c.pg.click('dialog [data-close]')
         await c.ev('syncNow()'); await c.ev('syncNow()')
-        assert sql('select shop_id from app.team') == [(shop2,)]
+        assert sql('select shop_id from app.teams') == [(shop2,)]
         await c.net(False); await c.receive('NKD 125')
         shift(shop2, 16); await c.net(True); await c.ev('syncNow()'); await c.ev('syncNow()'); await c.go('inicio')
         assert (await c.lic())['state'] == 'vencida' and await c.ev("DB.all('outbox').then(x=>x.length)") > 0

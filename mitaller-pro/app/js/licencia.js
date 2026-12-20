@@ -100,7 +100,7 @@ function licSettings() {
 const blockedView = what => h`<div class="empty"><p>${endedText()} No se puede ${what}, pero todo lo anotado sigue aquí para verlo y exportarlo.</p><button class="btn primary" data-act="license">Activar la app</button></div>`;
 
 /* Lo que se puede hacer con la licencia vencida: ver, compartir y exportar */
-const READ_ONLY_OK = new Set(['receipt', 'wa', 'backup', 'csv', 'logout', 'theme', 'install', 'syncnow', 'connect', 'pin', 'license', 'rate', 'payhint']);
+const READ_ONLY_OK = new Set(['receipt', 'wa', 'backup', 'csv', 'logout', 'theme', 'install', 'syncnow', 'connect', 'newcode', 'pin', 'license', 'rate', 'payhint']);
 function guard(act) {
   if (!blocked() || READ_ONLY_OK.has(act)) return true;
   licenseSheet();

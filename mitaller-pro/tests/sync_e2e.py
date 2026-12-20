@@ -3,7 +3,7 @@ import asyncio, json, mimetypes, pathlib, sys
 sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parent)); from mockapi import call
 from playwright.async_api import async_playwright
 NEW=pathlib.Path(str(pathlib.Path(__file__).resolve().parent.parent/'app')); OLD=NEW
-URL='https://mitaller.conexionesmd.app/index.html'; errs=[]
+URL='https://mitaller.conexionesmd.app/index.html'; errs=[]; CODE=['']
 
 class Phone:
     def __init__(s,name,assets=NEW): s.name=name; s.assets=assets; s.online=True
@@ -33,7 +33,7 @@ class Phone:
     async def sync(s): await s.ev("document.activeElement.blur()"); await s.ev("syncNow()"); await s.ev("syncNow()")
     async def login(s,n,pin):
         await s.pg.select_option('#lock [name=user]',label=n); await s.pg.fill('#lock [name=pin]',pin); await s.pg.click('#lock button.primary'); await s.pg.wait_for_selector('#lock',state='hidden')
-    async def connect(s,code='prueba-1234'): await s.pg.fill('dialog [name=code]',code); await s.save()
+    async def connect(s,code=None): await s.pg.fill('dialog [name=code]',code or CODE[0]); await s.save()
     async def net(s,on): s.online=on; await s.ctx.set_offline(not on)
     async def order(s,num): return await s.ev(f"S.orders.find(o=>orderNo(o)=='{num}')")
 
@@ -56,9 +56,12 @@ async def main():
         from PIL import Image; Image.new('RGB',(900,700),'#357').save('/tmp/foto.jpg'); await pg.set_input_files('[data-photo]','/tmp/foto.jpg'); await pg.wait_for_selector('.photos img')
         # actualizar y conectar
         a.assets=NEW; await pg.goto('about:blank'); await pg.goto(URL); await a.login('Ana','1111')
-        await a.go('ajustes'); await pg.click('[data-act=connect]'); await a.connect('MALO'); await pg.wait_for_timeout(1500); assert 'no es correcto' in await pg.inner_text('dialog .err'), (await pg.inner_text('dialog .err'), errs); await a.connect(); await a.closed()
+        await a.go('ajustes'); await pg.click('[data-act=connect]'); await a.connect('MALO-MALO-MALO'); await pg.wait_for_timeout(1500); assert 'no es correcto' in await pg.inner_text('dialog .err'), (await pg.inner_text('dialog .err'), errs)
+        await pg.fill('dialog [name=code]',''); await pg.evaluate("document.querySelector('dialog .err').textContent=''"); await pg.screenshot(path='/tmp/shots/s0-conectar.png')
+        await pg.click('dialog #create'); await pg.wait_for_selector('dialog[open] .box.code'); CODE[0]=await pg.inner_text('dialog .box.code'); await pg.screenshot(path='/tmp/shots/s0-codigo.png'); await pg.click('dialog [data-close]')
+        assert len(CODE[0])==14 and CODE[0]==await a.ev('cloud.code'), CODE
         await a.sync(); assert await a.ev("DB.all('outbox').then(x=>x.length)")==0
-        await a.go('ajustes'); assert 'PRUEBA-1234' in await pg.inner_text('main'); await pg.screenshot(path='/tmp/shots/s1-ajustes.png')
+        await a.go('ajustes'); assert CODE[0] in await pg.inner_text('main'); await pg.locator('main .box.code').scroll_into_view_if_needed(); await pg.screenshot(path='/tmp/shots/s1-ajustes.png')
         assert not await a.ev("S.users.some(u=>u.pin)")
         print('1 conectado y subido')
         # ---- teléfono 2 (hermano) y 3 (esposa), instalación nueva

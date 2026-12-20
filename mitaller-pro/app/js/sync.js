@@ -145,38 +145,61 @@ async function loginMember(code, id, pinHash) {
   if (r.ok) { cloud.creds[id] = { token: r.token, pin: pinHash }; await saveCloud(); }
   return r;
 }
-async function uploadShop(code) {
+/* El administrador sube su taller: el servidor crea el taller en la nube y devuelve su código */
+async function uploadShop() {
   const locals = [...S.users];
-  const r = await rpc('tm_setup', { p_code: code, p_shop: lic && lic.shop, p_members: locals.map(u => ({ id: u.id, name: u.name, role: u.role, weights: u.weights, sales: u.sales, active: u.active, pin: u.pin })) });
-  if (!r.ok) throw new Error('No se pudo crear el taller en la nube (' + r.error + ')');
+  const r = await rpc('tm_create_team', { p_shop: lic && lic.shop, p_members: locals.map(u => ({ id: u.id, name: u.name, role: u.role, weights: u.weights, sales: u.sales, active: u.active, pin: u.pin })) });
+  if (!r.ok) return r;
+  const code = r.code;
   cloud = { id: 'sync', code, cursors: {}, creds: {}, at: 0 };
   await saveCloud();
   for (const u of locals) await loginMember(code, u.id, u.pin);
   await setMembers(r.members);
   for (const store of SYNCED) for (const x of await DB.all(store)) await mark(store, x.id, store === 'log' ? x.userId : me.id);
   await mark('cfg', 'shop', me.id);
+  return r;
 }
 async function joinShop(code, members) {
   cloud = { id: 'sync', code, cursors: {}, creds: {}, at: 0 };
   await DB.replaceAll({ kv: [S.cfg, cloud, ...(lic ? [lic] : [])], users: members }); // la licencia la corrige el servidor al sincronizar
   await reload();
 }
+const CLOUD_ERR = { ya_existe: 'Este taller ya está en la nube. Escribe abajo su código para unirte.', taller: 'Este taller no está registrado. Revisa el internet y vuelve a intentar.', usuarios: 'Revisa los usuarios: falta un administrador.' };
 function cloudSheet() {
-  sheet('Conectar con el taller', h`<p>Escribe el código del taller. Es el mismo en los tres teléfonos.</p>
-    ${field('Código', 'code', '', 'autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"')}<p class="hint">Necesitas internet.</p>`,
+  const canCreate = isAdmin() && registered();
+  sheet('Conectar con la nube', h`${canCreate ? h`<p>¿Este es el teléfono principal del taller? Súbelo a la nube y la app te dará el <b>código del taller</b> para conectar los demás teléfonos.</p>
+      <button type="button" class="btn primary wide" id="create">Subir mi taller a la nube</button>
+      <h3>¿Ya tienes un código?</h3><p class="hint">Si el taller ya está en la nube, escribe su código. Lo ve el administrador en Ajustes.</p>`
+      : h`<p>Escribe el código del taller. Lo ve el administrador en Ajustes del teléfono principal.</p>`}
+    ${field('Código del taller', 'code', '', 'autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"')}<p class="hint">Necesitas internet.</p>`,
     async (d, f) => {
       const code = d.code.trim().toUpperCase();
+      if (!code) return fail(f, 'Escribe el código del taller.');
       let r;
       try { r = await rpc('tm_connect', { p_code: code }); } catch (e) { return fail(f, 'No hay conexión con la nube. Revisa el internet.'); }
       if (!r.ok) return fail(f, 'Ese código no es correcto.');
-      if (!r.members.length) {
-        if (!isAdmin()) return fail(f, S.users.length ? 'La nube está vacía. Entra como administrador en el teléfono que tiene los datos y conéctalo desde Ajustes.' : 'Primero crea los usuarios en este teléfono y conéctalo desde Ajustes.');
-        await uploadShop(code); toast('Taller conectado'); setTimeout(syncNow, 50); setTimeout(render, 80);
-        return;
-      }
       const join = async () => { await joinShop(code, r.members); signIn(); toast('Conectado. Entra con tu nombre y PIN'); };
       const mine = S.orders.length + S.products.length + S.sales.length;
       if (!mine) return join();
       setTimeout(() => confirmSheet('Este teléfono ya tiene datos', `Se reemplazan por los del taller: aquí hay ${S.orders.length} órdenes y ${S.products.length} artículos que no se van a subir. Si los necesitas, guarda un respaldo antes.`, 'Reemplazar', join), 0);
-    }, 'Conectar');
+    }, 'Unirme con este código', f => {
+      const b = $('#create', f);
+      if (b) b.onclick = async () => {
+        b.disabled = true; b.textContent = 'Subiendo…';
+        let r;
+        try { r = await uploadShop(); } catch (e) { r = { error: 'red' }; }
+        b.disabled = false; b.textContent = 'Subir mi taller a la nube';
+        if (!r.ok) return fail(f, CLOUD_ERR[r.error] || 'No hay conexión con la nube. Revisa el internet.');
+        $('#sheet').close(); setTimeout(syncNow, 50); render();
+        setTimeout(() => sheet('Tu taller ya está en la nube', h`<p>Este es el <b>código del taller</b>. Escríbelo en los otros teléfonos (Conectar con el taller ya creado).</p>
+          <div class="box code">${r.code}</div><p class="hint">No lo compartas con nadie más. Siempre lo puedes ver en Ajustes.</p>`, null, ''), 100);
+      };
+    });
+}
+async function newCode() {
+  const cred = cloud.creds[me.id];
+  let r;
+  try { r = await rpc('tm_new_code', { p_token: cred && cred.token }); } catch (e) { return toast('Para cambiar el código necesitas internet'); }
+  if (!r.ok) return toast('No se pudo cambiar el código');
+  cloud.code = r.code; await saveCloud(); await record('Cambió el código del taller'); render(); toast('Código cambiado. Los teléfonos conectados siguen funcionando');
 }
